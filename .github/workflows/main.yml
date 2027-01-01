@@ -51,12 +51,12 @@ jobs:
           .file input{display:none}input[type=color]{width:52px;height:38px}
           </style></head><body>
           <div id="top">
-          <div class="row"><select id="proj"></select><button id="new">Новый проект</button><button id="view">Вид: 1 лицо</button><button id="yaml">Сохранить YAML</button><label class="file">Открыть YAML<input id="load" type="file" accept=".yaml,.yml"></label><button id="glb">Модель GLB</button></div>
+          <div class="row"><select id="proj"></select><button id="new">Новый проект</button><button id="view">Вид: 1 лицо</button><button id="solid">Полёт</button><button id="yaml">Сохранить YAML</button><label class="file">Открыть YAML<input id="load" type="file" accept=".yaml,.yml"></label><button id="glb">Модель GLB</button></div>
           <div class="row" id="sel"></div></div>
           <div id="msg"></div><div style="position:fixed;left:50%;top:50%;translate:-50% -50%;pointer-events:none;font-size:24px">+</div><div id="stick"></div>
           <div id="fly"><button id="up">▲</button><button id="down">▼</button></div>
           <div id="bottom">
-          <div class="row"><select id="shape"><option value="0">Куб</option><option value="1">Плоская панель</option><option value="2">Полублок</option><option value="3">Ступень</option><option value="4">Скос</option><option value="5">Скруглённый угол</option></select><select id="h"></select><select id="prim"><option value="0">Фигура: брус</option><option value="1">Шар</option><option value="2">Цилиндр</option><option value="3">Конус</option><option value="4">Капсула</option><option value="5">Кольцо</option><option value="6">Клин</option><option value="7">Закруглённый угол</option><option value="own">Моя форма из списка блоков</option></select><select id="step"><option value="1">Шаг 1</option><option value="0.5">Шаг ½</option><option value="0.25" selected>Шаг ¼</option><option value="0.05">Шаг мелкий</option></select><button id="mk">Своя форма</button><button id="draw">Рисовать текстуру</button><button id="undo">Отменить</button></div>
+          <div class="row"><select id="shape"><option value="0">Куб</option><option value="1">Плоская панель</option><option value="2">Полублок</option><option value="3">Ступень</option><option value="4">Скос</option><option value="5">Скруглённый угол</option></select><select id="h"></select><select id="prim"><option value="0">Фигура: брус</option><option value="1">Шар</option><option value="2">Цилиндр</option><option value="3">Конус</option><option value="4">Капсула</option><option value="5">Кольцо</option><option value="6">Клин</option><option value="7">Закруглённый угол</option><option value="own">Моя форма из списка блоков</option></select><select id="step"><option value="1">Шаг 1</option><option value="0.5">Шаг ½</option><option value="0.25" selected>Шаг ¼</option><option value="0.05">Шаг мелкий</option></select><select id="kind"><option value="wall">Форма: стена</option><option value="floor">Пол</option><option value="ceil">Потолок</option><option value="roof">Скат крыши</option><option value="ball">Шар с вершинами</option></select><select id="seg"><option value="1">Деление 1</option><option value="0.5" selected>Деление ½</option><option value="0.25">Деление ¼</option></select><button id="mk">Своя форма</button><button id="draw">Рисовать текстуру</button><button id="undo">Отменить</button></div>
           <div class="row" id="tools"></div><div class="row" id="tex"></div></div>
           <div id="maker" style="position:fixed;inset:0;background:#14202af5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px">
           <div>Ставьте точки многоугольника по порядку (вид сверху)</div><canvas id="mc" width="320" height="320" style="width:min(92vw,55vh);aspect-ratio:1;background:#fff"></canvas>
@@ -206,7 +206,7 @@ jobs:
           };
 
           /* инструменты */
-          const tools={add:'Блок',del:'Удалить',wall:'Стена А→Б',floor:'Пол А→Б',select:'Выделить А→Б',pick:'Выбрать по одному',paste:'Вставить',paint:'Покрасить',obj:'＋ Фигура',osel:'Выбрать фигуры',omove:'Переместить фигуры',oput:'Вставить фигуры'};
+          const tools={add:'Блок',del:'Удалить',wall:'Стена А→Б',floor:'Пол А→Б',select:'Выделить А→Б',pick:'Выбрать по одному',paste:'Вставить',paint:'Покрасить',mwall:'＋ Изменяемая форма',obj:'＋ Фигура',osel:'Выбрать фигуры',omove:'Переместить фигуры',oput:'Вставить фигуры'};
           for(const id in tools){
            const b=document.createElement('button');b.textContent=tools[id];b.dataset.t=id;if(id===tool)b.className='on';
            b.onclick=()=>use(id);$('tools').append(b);
@@ -322,7 +322,9 @@ jobs:
            return null;
           }
           function tap(x,y){
+           if(ed){etap(x,y);return}
            if(tool[0]==='o'){otap(x,y);return}
+           if(tool==='mwall'){mtap(x,y);return}
            const r=cast(x,y);if(!r||!(r.hit||r.free)){say('Слишком далеко или мимо');return}
            const on=r.hit||r.free,free=r.free||r.hit;
            if(tool==='add')edit(()=>set(key(...free),block()));
@@ -350,18 +352,18 @@ jobs:
           const gm=s=>s<100?prims[s]:geo[s-100];
           let osel=new Set(),oclip=null,gizmo='move',multi=false,mirrorX=null;
           function addObj(d){
-           if(!gm(d.s)||!mats[d.t])return null;
-           const m=new THREE.Mesh(gm(d.s),mats[d.t]);m.userData=d;
+           if(!mats[d.t]||!(d.f?d.f.every(f=>mats[f[0]]):gm(d.s)))return null;
+           const m=d.f?new THREE.Mesh(build(d),mats):new THREE.Mesh(gm(d.s),mats[d.t]);m.userData=d;
            m.position.fromArray(d.p);m.rotation.set(...d.r.map(v=>v*Math.PI/180));m.scale.fromArray(d.k);objs.add(m);return m;
           }
-          function loadObjects(l){objs.clear();osel.clear();l.forEach(d=>addObj(structuredClone(d)));marksObj()}
+          function loadObjects(l){stopEdit();objs.clear();osel.clear();l.forEach(d=>addObj(structuredClone(d)));marksObj()}
           function marksObj(){helpers.clear();osel.forEach(m=>{m.updateMatrixWorld();helpers.add(new THREE.BoxHelper(m,0x00ffff))})}
           function oedit(fn){
            const h={o:JSON.stringify(objs.children.map(m=>m.userData))};
            change=new Map();fn();if(change.size)h.b=change;change=null;
            history.push(h);if(history.length>40)history.shift();rebuild();marksObj();actions();later();
           }
-          const apply=(m,d)=>{m.userData=d;m.position.fromArray(d.p);m.rotation.set(...d.r.map(v=>v*Math.PI/180));m.scale.fromArray(d.k);m.material=mats[d.t]};
+          const apply=(m,d)=>{m.userData=d;m.position.fromArray(d.p);m.rotation.set(...d.r.map(v=>v*Math.PI/180));m.scale.fromArray(d.k);if(d.f){m.geometry.dispose();m.geometry=build(d)}else m.material=mats[d.t]};
           const step=()=>+$('step').value,grid=v=>Math.round(v/step())*step();
           const center=()=>{const b=new THREE.Box3();osel.forEach(m=>b.expandByObject(m));return b.getCenter(new V())};
           function change1(axis,s){
@@ -405,7 +407,7 @@ jobs:
             oedit(()=>osel.forEach(m=>{const u=structuredClone(m.userData);u.p=u.p.map((v,i)=>v+d[i]);apply(m,u)}))}
            if(tool==='oput'&&oclip)oedit(()=>{osel.clear();oclip.forEach(c=>{const d=structuredClone(c);d.p=d.p.map((v,i)=>v+at[i]);const m=addObj(d);if(m)osel.add(m)})});
           }
-          function actions(){
+          function figureActions(){
            if(!osel.size){
             blockActions();
             if(picked().length)$('sel').prepend(button('В фигуры',()=>{oedit(()=>{osel.clear();picked().forEach(k=>{const v=blocks.get(k);const m=addObj({s:100+v[0],t:v[2],p:xyz(k).map(c=>c+.5),r:[0,v[1]*90,0],k:[1,1,1]});osel.add(m);set(k,null)});sel.clear();showSel()});use('osel')}));
@@ -421,11 +423,170 @@ jobs:
             button(mirrorX===null?'Ось зеркала здесь':'Сбросить ось',()=>{mirrorX=mirrorX===null?center().x:null;say(mirrorX===null?'':'Ось зеркала задана по центру выбранного');actions()}),
             button('Отразить копию',()=>{if(mirrorX===null){say('Сначала выберите середину фигуры (тело) и задайте ось зеркала');return}
              oedit(()=>[...osel].forEach(m=>{const d=structuredClone(m.userData);d.p[0]=2*mirrorX-d.p[0];d.r=[d.r[0],-d.r[1],-d.r[2]];d.k[0]*=-1;addObj(d)}))}),
-            button('Текстура',()=>oedit(()=>osel.forEach(m=>apply(m,{...m.userData,t:curTex})))),
+            button('Текстура',()=>oedit(()=>osel.forEach(m=>apply(m,{...m.userData,t:curTex,...(m.userData.f&&{f:m.userData.f.map(f=>[curTex,...f.slice(1)])})})))),
             button('Сохранить объект',()=>{const t=prompt('Название объекта','Статуя');if(t){prefabs.push({name:t,objs:copyObjs()});later();say('Объект сохранён')}}),
             button('Удалить',()=>oedit(()=>{osel.forEach(m=>objs.remove(m));osel.clear()})),
             button('Снять',()=>{osel.clear();marksObj();actions()}));
            $('sel').replaceChildren(...list);
+          }
+
+          /* изменяемые формы */
+          let ed=null,vsel=new Set(),fsel=new Set(),byVertex=false;
+          const overlay=new THREE.Group();scene.add(overlay);
+          const vec=a=>new V(...a);
+          function normal(v,f){const n=new V();for(let i=1;i<f.length;i++){const a=v[f[i]],b=v[f[i+1<f.length?i+1:1]];n.x+=(a[1]-b[1])*(a[2]+b[2]);n.y+=(a[2]-b[2])*(a[0]+b[0]);n.z+=(a[0]-b[0])*(a[1]+b[1])}return n.normalize()}
+          const middle=(v,f)=>f.slice(1).reduce((s,i)=>s.add(vec(v[i])),new V()).divideScalar(f.length-1);
+          function build(d){
+           const pos=[],uv=[],map=[],g=new THREE.BufferGeometry();
+           d.f.forEach((f,n)=>{const m=normal(d.v,f),ax=Math.abs(m.x),ay=Math.abs(m.y),az=Math.abs(m.z),start=pos.length/3;
+            for(let i=2;i<f.length-1;i++){for(const id of [f[1],f[i],f[i+1]]){const q=d.v[id];pos.push(...q);
+             uv.push(...(ay>=ax&&ay>=az?[q[0],q[2]]:ax>=az?[q[2],q[1]]:[q[0],q[1]]))}map.push(n)}
+            g.addGroup(start,pos.length/3-start,f[0])});
+           g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+           g.computeVertexNormals();g.userData.map=map;return g;
+          }
+          function grid3(l,seg){
+           const v=[],f=[],ids=new Map(),n=l.map(s=>Math.max(1,Math.min(48,Math.round(s/seg))));
+           const id=c=>{const k=c.join();if(!ids.has(k)){ids.set(k,v.length);v.push(c.map((x,i)=>(x/n[i]-.5)*l[i]))}return ids.get(k)};
+           for(let a=0;a<3;a++){const b=(a+1)%3,c=(a+2)%3;
+            for(const side of [0,1])for(let i=0;i<n[b];i++)for(let j=0;j<n[c];j++){
+             const q=[[i,j],[i+1,j],[i+1,j+1],[i,j+1]].map(([s,t])=>{const p=[0,0,0];p[a]=side*n[a];p[b]=s;p[c]=t;return id(p)});
+             f.push([curTex,...(side?q:q.reverse())])}}
+           return{v,f};
+          }
+          function mtap(x,y){
+           const r=point(x,y);if(!r){say('Мимо');return}
+           const kind=$('kind').value,seg=+$('seg').value,H=+$('h').value,at=r.p.toArray().map(grid);
+           const add=(m,p,ry=0)=>oedit(()=>{const o=addObj({...m,t:curTex,p,r:[0,ry,0],k:[1,1,1]});osel.clear();osel.add(o)});
+           if(kind==='ball'){const m=grid3([2,2,2],seg);m.v=m.v.map(q=>vec(q).normalize().toArray());add(m,[at[0],at[1]+1,at[2]]);return}
+           if(!pa){pa=at;say('Точка А есть, нажмите точку Б');return}
+           const a=pa,dx=at[0]-a[0],dz=at[2]-a[2];pa=null;say('');
+           if(kind==='wall'){const len=Math.max(1,Math.hypot(dx,dz));add(grid3([len,H,.5],seg),[a[0]+dx/2,a[1]+H/2,a[2]+dz/2],-Math.atan2(dz,dx)*180/Math.PI);return}
+           const w=Math.max(1,Math.abs(dx)),l=Math.max(1,Math.abs(dz)),m=grid3([w,.25,l],seg);
+           if(kind==='roof')m.v.forEach(q=>q[1]+=H*(q[2]/l*Math.sign(dz||1)+.5));
+           add(m,[a[0]+dx/2,a[1]+(kind==='ceil'?H:0)+.125,a[2]+dz/2]);
+          }
+          function toMesh(m){
+           const g=m.geometry,P=g.attributes.position,I=g.index,v=[],f=[],ids=new Map();
+           const id=i=>{const c=[P.getX(i),P.getY(i),P.getZ(i)].map(x=>Math.round(x*1e4)/1e4),k=c.join();if(!ids.has(k)){ids.set(k,v.length);v.push(c)}return ids.get(k)};
+           for(let i=0;i<(I||P).count;i+=3){const t=[0,1,2].map(j=>id(I?I.getX(i+j):i+j));if(new Set(t).size===3)f.push([m.userData.t,...t])}
+           const d=m.userData;return{v,f,t:d.t,p:d.p,r:d.r,k:d.k};
+          }
+          const mesh=()=>objs.children[ed];
+          function startEdit(){
+           let m=[...osel][0];
+           if(!m.userData.f){const d=toMesh(m);oedit(()=>apply(m,d));m.material=mats}
+           ed=objs.children.indexOf(m);osel.clear();marksObj();say('Касайтесь граней или вершин');draw3();actions();
+          }
+          function stopEdit(){ed=null;vsel.clear();fsel.clear();overlay.clear()}
+          function draw3(){
+           overlay.clear();if(ed===null)return;
+           const m=mesh(),d=m.userData;m.updateMatrixWorld();
+           const add=o=>{o.applyMatrix4(m.matrixWorld);o.frustumCulled=false;overlay.add(o)};
+           const geom=l=>new THREE.BufferGeometry().setFromPoints(l);
+           if(byVertex){
+            add(new THREE.Points(geom(d.v.map(vec)),new THREE.PointsMaterial({color:0xffffff,size:.08,depthTest:false})));
+            add(new THREE.Points(geom([...vsel].map(i=>vec(d.v[i]))),new THREE.PointsMaterial({color:0xffd23f,size:.2,depthTest:false})));
+           }else{
+            const l=[];fsel.forEach(n=>{const f=d.f[n].slice(1);f.forEach((i,j)=>l.push(vec(d.v[i]),vec(d.v[f[(j+1)%f.length]])))});
+            add(new THREE.LineSegments(geom(l),new THREE.LineBasicMaterial({color:0xffd23f,depthTest:false})));
+           }
+          }
+          function etap(x,y){
+           const ray=new THREE.Raycaster();ray.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},cam);
+           const m=mesh(),o=ray.intersectObject(m)[0];if(!o)return;
+           const n=m.geometry.userData.map[o.faceIndex],d=m.userData;
+           if(byVertex){const q=m.worldToLocal(o.point.clone()),i=d.f[n].slice(1).sort((a,b)=>vec(d.v[a]).distanceTo(q)-vec(d.v[b]).distanceTo(q))[0];vsel.delete(i)||vsel.add(i)}
+           else fsel.delete(n)||fsel.add(n);
+           draw3();
+          }
+          const chosen=()=>byVertex?[...vsel]:[...new Set([...fsel].flatMap(n=>mesh().userData.f[n].slice(1)))];
+          function reshape(fn){
+           const m=mesh(),d=structuredClone(m.userData);
+           if(fn(d)===false)return;
+           oedit(()=>apply(m,d));draw3();
+          }
+          const need=()=>{if(chosen().length)return true;say('Сначала выберите грани или вершины');return false};
+          const shift=(axis,s)=>need()&&reshape(d=>chosen().forEach(i=>d.v[i][axis]+=s*step()));
+          function pushOut(s){
+           if(!need())return;
+           reshape(d=>{
+            if(byVertex){const ns={};d.f.forEach(f=>{const n=normal(d.v,f);f.slice(1).forEach(i=>(ns[i]||=new V()).add(n))});
+             vsel.forEach(i=>d.v[i]=vec(d.v[i]).addScaledVector(ns[i].normalize(),s*step()).toArray());return}
+            const faces=[...fsel].map(n=>d.f[n]),n=faces.reduce((a,f)=>a.add(normal(d.v,f)),new V()).normalize(),count={},copy={};
+            const edges=f=>f.slice(1).map((a,i)=>[a,f[1+(i+1)%(f.length-1)]]);
+            faces.forEach(f=>edges(f).forEach(([a,b])=>count[[a,b].sort()]=(count[[a,b].sort()]||0)+1));
+            const dup=i=>copy[i]??=d.v.push(vec(d.v[i]).addScaledVector(n,s*step()).toArray())-1;
+            faces.forEach(f=>{edges(f).forEach(([a,b])=>{if(count[[a,b].sort()]===1)d.f.push([f[0],a,b,dup(b),dup(a)])});for(let i=1;i<f.length;i++)f[i]=dup(f[i])});
+           });
+          }
+          function stones(){
+           if(byVertex||!need())return;
+           reshape(d=>fsel.forEach(k=>{const f=d.f[k],c=middle(d.v,f),n=normal(d.v,f),lift=step()*(.5+Math.random()*.5);
+            const top=f.slice(1).map(i=>d.v.push(vec(d.v[i]).lerp(c,.15).addScaledVector(n,lift).toArray())-1);
+            top.forEach((t,i)=>{const j=(i+1)%top.length;d.f.push([f[0],f[i+1],f[j+1],top[j],t])});d.f[k]=[f[0],...top]}));
+          }
+          function pierce(){
+           if(byVertex||!need())return;
+           reshape(d=>{
+            const all=d.f.map((f,i)=>({i,n:normal(d.v,f),c:middle(d.v,f)})),first=all[[...fsel][0]],n=first.n;
+            const front=[...fsel].filter(i=>all[i].n.dot(n)>.99),back=new Map();let depth=0;
+            for(const i of front){const a=all[i];const o=all.find(b=>{const q=a.c.clone().sub(b.c),t=q.dot(n);return b.n.dot(n)<-.99&&t>0&&q.addScaledVector(n,-t).length()<1e-3});
+             if(!o){say('Напротив этих граней нет задней стороны');return false}back.set(i,o.i);depth=a.c.clone().sub(o.c).dot(n)}
+            const behind=i=>{const q=vec(d.v[i]).addScaledVector(n,-depth);return d.v.findIndex(p=>vec(p).distanceTo(q)<1e-3)};
+            const edges=f=>f.slice(1).map((a,i)=>[a,f[1+(i+1)%(f.length-1)]]),have=new Set(front.flatMap(i=>edges(d.f[i]).map(String)));
+            front.forEach(i=>edges(d.f[i]).forEach(([a,b])=>{if(!have.has(String([b,a]))){const c=behind(b),e=behind(a);if(c>=0&&e>=0)d.f.push([d.f[i][0],b,a,e,c])}}));
+            const gone=new Set([...front,...back.values()]);d.f=d.f.filter((f,i)=>!gone.has(i));fsel.clear();
+           });
+          }
+          function bend(s){
+           reshape(d=>{const xs=d.v.map(q=>q[0]),a=Math.min(...xs),len=Math.max(...xs)-a||1;d.v.forEach(q=>q[2]+=s*step()*2*Math.sin(Math.PI*(q[0]-a)/len))});
+          }
+          function relax(){
+           if(!need())return;
+           reshape(d=>{const near={};d.f.forEach(f=>{const l=f.slice(1);l.forEach((a,i)=>{const b=l[(i+1)%l.length];(near[a]||=new Set()).add(b);(near[b]||=new Set()).add(a)})});
+            const old=d.v.map(q=>vec(q));chosen().forEach(i=>{const m=new V();near[i].forEach(j=>m.add(old[j]));d.v[i]=old[i].clone().lerp(m.divideScalar(near[i].size),.5).toArray()})});
+          }
+          function actions(){
+           if(ed===null){
+            figureActions();
+            if(osel.size===1){const m=[...osel][0];$('sel').prepend(button('✏️ Изменить форму',startEdit),button(m.userData.ghost?'Хитбокс: нет':'Хитбокс: да',()=>{oedit(()=>m.userData.ghost=!m.userData.ghost);actions()}))}
+            return;
+           }
+           const list=[button('Готово',()=>{stopEdit();say('');actions()}),button(byVertex?'Выбор: вершины':'Выбор: грани',()=>{byVertex=!byVertex;vsel.clear();fsel.clear();draw3();actions()}),
+            button('Наружу',()=>pushOut(1)),button('Внутрь',()=>pushOut(-1))];
+           ['X','Y','Z'].forEach((n,i)=>list.push(button(n+' −',()=>shift(i,-1)),button(n+' +',()=>shift(i,1))));
+           list.push(button('Камни',stones),button('Вырезать насквозь',pierce),
+            button('Удалить грани',()=>need()&&!byVertex&&reshape(d=>{d.f=d.f.filter((f,i)=>!fsel.has(i));fsel.clear()})),
+            button('Изгиб +',()=>bend(1)),button('Изгиб −',()=>bend(-1)),button('Сгладить',relax),
+            button('Текстура',()=>!byVertex&&need()&&reshape(d=>fsel.forEach(n=>d.f[n][0]=curTex))),
+            button('Снять',()=>{vsel.clear();fsel.clear();draw3()}));
+           $('sel').replaceChildren(...list);
+          }
+
+          /* ходьба и хитбоксы */
+          let solid=false,fall=0;const probe=new THREE.Raycaster();
+          $('solid').onclick=()=>{solid=!solid;fall=0;$('solid').textContent=solid?'Ходьба':'Полёт'};
+          const walls=()=>objs.children.filter(m=>!m.userData.ghost);
+          const cell=(x,y,z)=>blocks.get(key(Math.floor(x),Math.floor(y),Math.floor(z)));
+          function walk(s,sn,cs){
+           const d=[(mx*cs+my*sn)*s,0,(my*cs-mx*sn)*s],list=solid?walls():[];
+           for(const a of [0,2]){
+            if(!d[a])continue;
+            const next=pos.clone().setComponent(a,Math.max(0,Math.min(W,pos.getComponent(a)+d[a]))),sign=Math.sign(d[a]);
+            const blocked=solid&&[.6,1.1,1.6].some(up=>{const h=next.y-1.7+up;
+             if([-.25,.25].some(o=>cell(a?next.x+o:next.x+sign*.3,h,a?next.z+sign*.3:next.z+o)))return true;
+             probe.set(new V(pos.x,h,pos.z),new V().setComponent(a,sign));probe.far=.3+Math.abs(d[a]);return probe.intersectObjects(list).length>0});
+            if(!blocked)pos.copy(next);
+           }
+           if(!solid){pos.y=Math.max(1.7,Math.min(TOP,pos.y+vy*s));return}
+           const dt=s/9,feet=pos.y-1.7;let ground=0;
+           for(let y=Math.floor(feet+.6);y>=0;y--){const b=cell(pos.x,y,pos.z);if(b){const top=y+(b[0]===2?.5:1);if(top<=feet+.6){ground=top;break}}}
+           probe.set(new V(pos.x,feet+.6,pos.z),new V(0,-1,0));probe.far=feet+.6;
+           const o=probe.intersectObjects(list)[0];if(o)ground=Math.max(ground,o.point.y);
+           fall-=25*dt;let f=feet+fall*dt;
+           if(f<=ground){f=ground;fall=vy>0?8:0}
+           pos.y=f+1.7;
           }
 
           /* управление */
@@ -487,9 +648,7 @@ jobs:
           R.setAnimationLoop(now=>{
            const s=Math.min(.05,(now-last)/1000)*9;last=now;
            const sn=Math.sin(yaw),cs=Math.cos(yaw);
-           pos.x=Math.max(0,Math.min(W,pos.x+(mx*cs+my*sn)*s));
-           pos.z=Math.max(0,Math.min(W,pos.z+(my*cs-mx*sn)*s));
-           pos.y=Math.max(1.7,Math.min(TOP,pos.y+vy*s));
+           walk(s,sn,cs);
            cam.position.copy(pos);cam.rotation.set(pitch,yaw,0);
            if(view){
             const dir=new V(0,0,-1).applyEuler(cam.rotation);
@@ -530,7 +689,7 @@ jobs:
                   minSdk 26
                   targetSdk 34
                   versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
-                  versionName '5.0'
+                  versionName '6.0'
               }
               signingConfigs {
                   debug {

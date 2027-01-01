@@ -1,0 +1,377 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Create Android project
+        run: |
+          mkdir -p android/app/src/main/java/com/example/roomeditor android/app/src/main/assets
+          cat > android/app/src/main/assets/index.html <<'PAGE_EOF'
+          <!doctype html>
+          <html lang="ru">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Редактор комнат и рельефа</title>
+          <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+          <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+          <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
+          <style>
+          :root{color-scheme:light;--bg:#e7ecef;--panel:#fff;--ink:#17242d;--line:#b7c4cc;--on:#0b6e75}
+          @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#14202a;--panel:#1d2d39;--ink:#e6eef2;--line:#405461;--on:#35a7a0}}
+          *{box-sizing:border-box}
+          body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+          header{padding:8px;background:var(--panel);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+          button,select,input,.file{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+          button[aria-pressed=true]{background:var(--on);color:var(--panel)}
+          label{display:flex;gap:4px;align-items:center}
+          input[type=number]{width:64px}
+          .file input{display:none}
+          main{display:flex;flex-wrap:wrap;gap:8px;padding:8px}
+          #plan,#view{flex:1 1 320px;aspect-ratio:1;max-width:100%;min-width:0;border:1px solid var(--line)}
+          #plan{touch-action:none;cursor:crosshair}
+          #view{overflow:hidden}
+          </style>
+          </head>
+          <body>
+          <header id="tools"></header>
+          <header>
+          <label>Кисть <input id="size" type="number" min="1" max="20" value="3"></label>
+          <label>Высота / шаг <input id="h" type="number" min="0" max="64" value="4"></label>
+          <label>Форма <select id="shape"><option value="square">квадрат</option><option value="circle">круг</option><option value="diamond">ромб</option><option value="tri">треугольник</option></select></label>
+          <label>Текстура <select id="tex"></select></label>
+          <label class="file">Своя текстура<input id="img" type="file" accept="image/*"></label>
+          <button id="undo">Отменить</button><button id="redo">Вернуть</button><button id="clear">Очистить</button>
+          <button id="save">Скачать YAML</button>
+          <label class="file">Открыть YAML<input id="load" type="file" accept=".yml,.yaml"></label>
+          </header>
+          <main><canvas id="plan" width="640" height="640"></canvas><div id="view"></div></main>
+          <script>
+          const N=64,P=10,$=id=>document.getElementById(id);
+          const names={raise:'Поднять',lower:'Опустить',set:'Задать высоту',smooth:'Сгладить',round:'Скруглить углы',paint:'Текстура',rect:'Платформа',room:'Комната',line:'Стена / коридор',stairs:'Ступени'};
+          let tool='raise',H=new Array(N*N).fill(0),T=new Array(N*N).fill(0),undo=[],redo=[],textures=[],mats=[],meshes=[],start=null,last=null,base=null;
+
+          /* Текстуры */
+          function make(color,kind){
+            const c=document.createElement('canvas');c.width=c.height=32;
+            const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,32,32);
+            for(let i=0;i<90;i++){g.fillStyle=i%2?'#0002':'#fff2';g.fillRect(i*13%32,i*29%31,2,2)}
+            g.fillStyle='#0006';
+            if(kind==='brick')for(let y=0;y<32;y+=8){g.fillRect(0,y,32,1);g.fillRect(y%16?8:24,y,1,8)}
+            if(kind==='wood')for(let x=0;x<32;x+=8)g.fillRect(x,0,1,32);
+            if(kind==='tile'){g.fillRect(0,0,32,2);g.fillRect(0,0,2,32)}
+            return c.toDataURL();
+          }
+          function addTexture(name,data){
+            const img=new Image();img.onload=draw;img.src=data;
+            const map=new THREE.TextureLoader().load(data,render);
+            map.magFilter=THREE.NearestFilter;
+            textures.push({name,data,img});mats.push(new THREE.MeshLambertMaterial({map}));
+            $('tex').add(new Option(name,textures.length-1));
+          }
+
+          /* 3D */
+          const box=$('view'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,1,1000),r=new THREE.WebGLRenderer({antialias:true,alpha:true});
+          box.append(r.domElement);cam.position.set(55,60,70);
+          const orbit=new THREE.OrbitControls(cam,r.domElement);orbit.addEventListener('change',render);
+          scene.add(new THREE.HemisphereLight(0xffffff,0x445566,.8));
+          const sun=new THREE.DirectionalLight(0xffffff,.5);sun.position.set(30,60,10);scene.add(sun);
+          const cube=new THREE.BoxGeometry(1,1,1),dummy=new THREE.Object3D();
+          function render(){r.render(scene,cam)}
+          function resize(){const s=box.clientWidth;r.setSize(s,s,false);r.domElement.style.width=r.domElement.style.height='100%';render()}
+          function build(){
+            meshes.forEach(m=>{scene.remove(m);m.dispose()});
+            meshes=mats.map((mat,t)=>{
+              const ids=[];T.forEach((v,i)=>{if(v===t)ids.push(i)});
+              const m=new THREE.InstancedMesh(cube,mat,ids.length);
+              ids.forEach((i,k)=>{
+                const h=(H[i]+1)*.5;
+                dummy.position.set(i%N-N/2,h/2,(i/N|0)-N/2);dummy.scale.set(1,h,1);dummy.updateMatrix();
+                m.setMatrixAt(k,dummy.matrix);
+              });
+              m.frustumCulled=false;scene.add(m);return m;
+            });
+            render();
+          }
+
+          /* План сверху */
+          const ctx=$('plan').getContext('2d');
+          function draw(){
+            ctx.imageSmoothingEnabled=false;
+            for(let i=0;i<N*N;i++){
+              const x=i%N*P,y=(i/N|0)*P,img=textures[T[i]].img;
+              if(img.complete)ctx.drawImage(img,x,y,P,P);
+              ctx.fillStyle=`rgba(255,255,255,${H[i]/90})`;ctx.fillRect(x,y,P,P);
+              ctx.fillStyle='#000a';
+              if(i%N&&H[i]!==H[i-1])ctx.fillRect(x,y,1,P);
+              if(i>=N&&H[i]!==H[i-N])ctx.fillRect(x,y,P,1);
+            }
+          }
+          function refresh(){draw();build()}
+
+          /* Инструменты */
+          const clamp=v=>Math.max(0,Math.min(64,Math.round(v)));
+          const inside=(x,y)=>x>=0&&y>=0&&x<N&&y<N;
+          function inShape(dx,dy,s){
+            const shape=$('shape').value;
+            if(shape==='circle')return dx*dx+dy*dy<=s*s;
+            if(shape==='diamond')return Math.abs(dx)+Math.abs(dy)<=s;
+            if(shape==='tri')return dy>=-s&&dy<=s&&Math.abs(dx)<=(dy+s)/2;
+            return Math.max(Math.abs(dx),Math.abs(dy))<=s;
+          }
+          function brush(cx,cy,fn){
+            const s=+$('size').value-1;
+            for(let y=cy-s;y<=cy+s;y++)for(let x=cx-s;x<=cx+s;x++)
+              if(inside(x,y)&&inShape(x-cx,y-cy,s))fn(y*N+x,x,y);
+          }
+          function around(src,x,y){
+            const a=[];
+            for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)
+              a.push(src[Math.max(0,Math.min(N-1,y+j))*N+Math.max(0,Math.min(N-1,x+i))]);
+            return a;
+          }
+          function apply(x,y){
+            const v=+$('h').value,t=+$('tex').value,src=H.slice();
+            brush(x,y,(i,cx,cy)=>{
+              if(tool==='raise')H[i]=clamp(H[i]+v);
+              if(tool==='lower')H[i]=clamp(H[i]-v);
+              if(tool==='set'){H[i]=clamp(v);T[i]=t}
+              if(tool==='paint')T[i]=t;
+              if(tool==='smooth')H[i]=clamp(around(src,cx,cy).reduce((a,b)=>a+b)/9);
+              if(tool==='round')H[i]=around(src,cx,cy).sort((a,b)=>a-b)[4];
+            });
+          }
+          function shapeTool(a,b){
+            H=base.h.slice();T=base.t.slice();
+            const v=clamp(+$('h').value),t=+$('tex').value;
+            const x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),y0=Math.min(a.y,b.y),y1=Math.max(a.y,b.y);
+            const put=(i,h)=>{H[i]=h;T[i]=t};
+            if(tool==='line'){
+              const n=Math.max(x1-x0,y1-y0,1);
+              for(let k=0;k<=n;k++)brush(Math.round(a.x+(b.x-a.x)*k/n),Math.round(a.y+(b.y-a.y)*k/n),i=>put(i,v));
+              return;
+            }
+            for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+              const i=y*N+x;
+              if(tool==='rect')put(i,v);
+              if(tool==='room')put(i,x===x0||x===x1||y===y0||y===y1?v:0);
+              if(tool==='stairs'){
+                const horiz=x1-x0>=y1-y0,len=(horiz?x1-x0:y1-y0)+1;
+                const d=horiz?Math.abs(x-a.x):Math.abs(y-a.y);
+                put(i,clamp(v*(Math.floor(d/+$('size').value)+1)/Math.ceil(len/+$('size').value)));
+              }
+            }
+          }
+          const pos=e=>{const b=$('plan').getBoundingClientRect(),f=v=>Math.max(0,Math.min(N-1,Math.floor(v*N)));return{x:f((e.clientX-b.left)/b.width),y:f((e.clientY-b.top)/b.height)}};
+          const snap=()=>({h:H.slice(),t:T.slice()});
+          function remember(s){undo.push(s);if(undo.length>50)undo.shift();redo=[]}
+          const dragTools=['rect','room','line','stairs'];
+          $('plan').onpointerdown=e=>{
+            $('plan').setPointerCapture(e.pointerId);
+            base=snap();remember(base);start=last=pos(e);
+            dragTools.includes(tool)?shapeTool(start,start):apply(start.x,start.y);
+            draw();
+          };
+          $('plan').onpointermove=e=>{
+            if(!start)return;
+            const p=pos(e);if(p.x===last.x&&p.y===last.y)return;
+            last=p;
+            dragTools.includes(tool)?shapeTool(start,p):apply(p.x,p.y);
+            draw();
+          };
+          $('plan').onpointerup=$('plan').onpointercancel=()=>{if(start){start=null;build()}};
+          function step(from,to){const s=from.pop();if(!s)return;to.push(snap());H=s.h;T=s.t;refresh()}
+          $('undo').onclick=()=>step(undo,redo);
+          $('redo').onclick=()=>step(redo,undo);
+          $('clear').onclick=()=>{remember(snap());H.fill(0);T.fill(0);refresh()};
+
+          /* YAML */
+          const rows=a=>Array.from({length:N},(_,y)=>a.slice(y*N,y*N+N).join(' '));
+          $('save').onclick=()=>{
+            const text=jsyaml.dump({version:1,size:N,textures:textures.map(({name,data})=>({name,data})),heights:rows(H),paint:rows(T)},{lineWidth:-1});
+            if(window.Android){Android.save(text);return}
+            const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/yaml'}));
+            a.download='scene.yaml';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+          };
+          $('load').onchange=async e=>{
+            const file=e.target.files[0];if(!file)return;
+            try{
+              const d=jsyaml.load(await file.text());
+              const read=a=>a.join(' ').split(' ').map(Number);
+              const h=read(d.heights),t=read(d.paint);
+              if(d.size!==N||h.length!==N*N||t.length!==N*N||!h.every(v=>v>=0&&v<=64)||!t.every(v=>d.textures[v])||!d.textures.every(x=>x.data.startsWith('data:image/')))throw 0;
+              remember({h:H.slice(),t:T.slice()});
+              textures=[];mats=[];$('tex').length=0;
+              d.textures.forEach(x=>addTexture(String(x.name),x.data));
+              H=h;T=t;refresh();
+            }catch{alert('Не удалось открыть файл: это не сцена из этого редактора или она повреждена.')}
+            e.target.value='';
+          };
+          $('img').onchange=e=>{
+            const file=e.target.files[0];if(!file)return;
+            const img=new Image();
+            img.onload=()=>{
+              const c=document.createElement('canvas');c.width=c.height=64;
+              c.getContext('2d').drawImage(img,0,0,64,64);
+              addTexture(file.name,c.toDataURL());$('tex').value=textures.length-1;
+              URL.revokeObjectURL(img.src);
+            };
+            img.src=URL.createObjectURL(file);
+          };
+
+          Object.entries(names).forEach(([k,label])=>{
+            const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',k===tool);
+            b.onclick=()=>{tool=k;[...$('tools').children].forEach(c=>c.setAttribute('aria-pressed',c===b))};
+            $('tools').append(b);
+          });
+          [['Бетон','#8d969b'],['Кирпич','#a85a45','brick'],['Дерево','#9b7044','wood'],['Плитка','#6f9aa8','tile'],['Камень','#626a70'],['Трава','#55854a']].forEach(([n,c,k])=>addTexture(n,make(c,k)));
+          new ResizeObserver(resize).observe(box);
+          refresh();
+          </script>
+          </body>
+          </html>
+          PAGE_EOF
+
+          # Библиотеки кладём внутрь APK, чтобы приложение работало без интернета
+          cd android/app/src/main/assets
+          CDN=https://cdn.jsdelivr.net/npm
+          curl -fsSLO $CDN/three@0.147.0/build/three.min.js
+          curl -fsSLO $CDN/three@0.147.0/examples/js/controls/OrbitControls.js
+          curl -fsSLO $CDN/js-yaml@4.1.0/dist/js-yaml.min.js
+          sed -i -E 's#https://cdn\.jsdelivr\.net/npm/[^"]*/##' index.html
+          cd "$GITHUB_WORKSPACE/android"
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'RoomEditor'
+          include ':app'
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.example.roomeditor'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.example.roomeditor'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="Редактор комнат"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/example/roomeditor/MainActivity.java <<'EOF'
+          package com.example.roomeditor;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.*;
+          import android.widget.Toast;
+          import java.io.OutputStream;
+          import java.nio.charset.StandardCharsets;
+
+          public class MainActivity extends Activity {
+              private String pending;
+              private ValueCallback<Uri[]> chooser;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  WebView web = new WebView(this);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setAllowFileAccess(true);
+                  web.addJavascriptInterface(this, "Android");
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          if (chooser != null) chooser.onReceiveValue(null);
+                          chooser = cb;
+                          boolean image = String.join(",", p.getAcceptTypes()).contains("image");
+                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType(image ? "image/*" : "*/*");
+                          startActivityForResult(i, 2);
+                          return true;
+                      }
+                  });
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              @JavascriptInterface
+              public void save(String text) {
+                  pending = text;
+                  runOnUiThread(() -> {
+                      Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                      i.addCategory(Intent.CATEGORY_OPENABLE);
+                      i.setType("application/octet-stream");
+                      i.putExtra(Intent.EXTRA_TITLE, "scene.yaml");
+                      startActivityForResult(i, 1);
+                  });
+              }
+
+              @Override
+              protected void onActivityResult(int request, int result, Intent data) {
+                  if (request == 2 && chooser != null) {
+                      chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+                      chooser = null;
+                  }
+                  if (request == 1 && result == RESULT_OK && data != null && pending != null) {
+                      try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                          out.write(pending.getBytes(StandardCharsets.UTF_8));
+                          Toast.makeText(this, "Сохранено", Toast.LENGTH_SHORT).show();
+                      } catch (Exception e) {
+                          Toast.makeText(this, "Не удалось сохранить файл", Toast.LENGTH_LONG).show();
+                      }
+                  }
+              }
+          }
+          EOF
+
+      - name: Build
+        run: gradle -p android assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoomEditor-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

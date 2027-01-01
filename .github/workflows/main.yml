@@ -47,19 +47,24 @@ jobs:
           #fly{position:fixed;right:10px;bottom:175px;display:grid;gap:8px}#fly button{width:56px;height:50px;touch-action:none}
           #msg{position:fixed;top:96px;width:100%;text-align:center;text-shadow:0 1px 3px #000;pointer-events:none}
           #paint{position:fixed;inset:0;background:#14202af5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px}
-          #pc{width:min(92vw,60vh);aspect-ratio:1;image-rendering:pixelated;background:#fff}
+          #pc{display:block;width:100%;aspect-ratio:1;image-rendering:pixelated;background:#fff}
           .file input{display:none}input[type=color]{width:52px;height:38px}
           </style></head><body>
           <div id="top">
           <div class="row"><select id="proj"></select><button id="new">Новый проект</button><button id="view">Вид: 1 лицо</button><button id="yaml">Сохранить YAML</button><label class="file">Открыть YAML<input id="load" type="file" accept=".yaml,.yml"></label><button id="glb">Модель GLB</button></div>
           <div class="row" id="sel"></div></div>
-          <div id="msg"></div><div id="stick"></div>
+          <div id="msg"></div><div style="position:fixed;left:50%;top:50%;translate:-50% -50%;pointer-events:none;font-size:24px">+</div><div id="stick"></div>
           <div id="fly"><button id="up">▲</button><button id="down">▼</button></div>
           <div id="bottom">
-          <div class="row"><select id="shape"><option value="0">Куб</option><option value="1">Плоская панель</option><option value="2">Полублок</option><option value="3">Ступень</option><option value="4">Скос</option><option value="5">Скруглённый угол</option></select><select id="h"></select><button id="draw">Рисовать текстуру</button><button id="undo">Отменить</button></div>
+          <div class="row"><select id="shape"><option value="0">Куб</option><option value="1">Плоская панель</option><option value="2">Полублок</option><option value="3">Ступень</option><option value="4">Скос</option><option value="5">Скруглённый угол</option></select><select id="h"></select><select id="prim"><option value="0">Фигура: брус</option><option value="1">Шар</option><option value="2">Цилиндр</option><option value="3">Конус</option><option value="4">Капсула</option><option value="5">Кольцо</option><option value="6">Клин</option><option value="7">Закруглённый угол</option><option value="own">Моя форма из списка блоков</option></select><select id="step"><option value="1">Шаг 1</option><option value="0.5">Шаг ½</option><option value="0.25" selected>Шаг ¼</option><option value="0.05">Шаг мелкий</option></select><button id="mk">Своя форма</button><button id="draw">Рисовать текстуру</button><button id="undo">Отменить</button></div>
           <div class="row" id="tools"></div><div class="row" id="tex"></div></div>
-          <div id="paint"><canvas id="pc" width="32" height="32"></canvas>
-          <div class="row"><input type="color" id="color" value="#a05a40"><button id="pen" class="on">Карандаш</button><button id="fill">Заливка</button><button id="pick">Пипетка</button></div>
+          <div id="maker" style="position:fixed;inset:0;background:#14202af5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px">
+          <div>Ставьте точки многоугольника по порядку (вид сверху)</div><canvas id="mc" width="320" height="320" style="width:min(92vw,55vh);aspect-ratio:1;background:#fff"></canvas>
+          <div class="row"><select id="mh"><option value="0.25">Высота ¼</option><option value="0.5">Высота ½</option><option value="1" selected>Высота 1</option></select><select id="ms"><option value="0">Острые углы</option><option value="1">Скруглить слегка</option><option value="3">Скруглить сильно</option></select></div>
+          <div class="row"><button id="mback">Убрать точку</button><button id="mok">Создать</button><button id="mno">Закрыть</button></div></div>
+          <div id="paint"><div class="row"><select id="res"><option value="32">Пиксель обычный (32×32)</option><option value="64">В 2 раза меньше</option><option value="128">В 4 раза меньше</option><option value="256">В 8 раз меньше</option><option value="480">В 15 раз меньше</option></select><select id="brush"><option value="1">Кисть 1</option><option value="2">Кисть 2</option><option value="4">Кисть 4</option><option value="8">Кисть 8</option><option value="16">Кисть 16</option><option value="32">Кисть 32</option></select><select id="zoom"><option value="1">Масштаб ×1</option><option value="2">×2</option><option value="4">×4</option><option value="8">×8</option></select></div>
+          <div id="wrap" style="width:min(92vw,55vh);aspect-ratio:1;overflow:auto"><canvas id="pc" width="32" height="32"></canvas></div>
+          <div class="row"><input type="color" id="color" value="#a05a40"><button id="pen" class="on">Карандаш</button><button id="fill">Заливка</button><button id="pick">Пипетка</button><button id="pan">Двигать</button></div>
           <div class="row"><button id="pnew">Сохранить как новую</button><button id="pover">Заменить выбранную</button><button id="pclose">Закрыть</button></div></div>
           <script>
           const $=id=>document.getElementById(id),W=1024,TOP=64,V=THREE.Vector3;
@@ -69,7 +74,7 @@ jobs:
            read:n=>A?A.read(n):localStorage.getItem('p:'+n),
            write:(n,t)=>A?A.write(n,t):localStorage.setItem('p:'+n,t)};
           let blocks=new Map(),textures=[],mats=[],chunks=new Map(),dirty=new Set(),history=[],change=null;
-          let name='',tool='add',curTex=0,pa=null,box=null,clip=null,timer=0,view=0,yaw=0,pitch=-.35;
+          let name='',tool='add',curTex=0,pa=null,sel=new Set(),shapes=[],prefabs=[],aim=null,clip=null,timer=0,view=0,yaw=0,pitch=-.35;
           const pos=new V(512,4,520);
           const say=t=>$('msg').textContent=t;
 
@@ -85,6 +90,8 @@ jobs:
           const floor=new THREE.Mesh(new THREE.PlaneGeometry(W,W),new THREE.MeshLambertMaterial({map:gt}));
           floor.rotation.x=-Math.PI/2;floor.position.set(W/2,-.002,W/2);scene.add(floor);
           const avatar=new THREE.Mesh(new THREE.BoxGeometry(.6,1.7,.4),new THREE.MeshLambertMaterial({color:0x3367aa}));scene.add(avatar);
+          const marks=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffd23f,depthTest:false}));marks.frustumCulled=false;scene.add(marks);
+          const guide=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x00ffff,depthTest:false}));guide.frustumCulled=false;scene.add(guide);
           const frame=new THREE.Box3Helper(new THREE.Box3(),0xffd23f);frame.visible=false;scene.add(frame);
 
           /* формы */
@@ -130,10 +137,10 @@ jobs:
            dirty.clear();
           }
           function edit(fn){
-           change=new Map();fn();if(change.size){history.push(change);if(history.length>40)history.shift()}
+           change=new Map();fn();if(change.size){history.push({b:change});if(history.length>40)history.shift()}
            change=null;rebuild();later();
           }
-          $('undo').onclick=()=>{const h=history.pop();if(h){h.forEach((v,k)=>set(k,v));rebuild();later()}};
+          $('undo').onclick=()=>{const h=history.pop();if(h){if(h.b)h.b.forEach((v,k)=>set(k,v));if(h.o!==undefined)loadObjects(JSON.parse(h.o));rebuild();showSel();later()}};
 
           /* текстуры */
           function material(data){
@@ -155,17 +162,19 @@ jobs:
           }
 
           /* проекты */
-          const data=()=>({version:2,size:W,pos:pos.toArray(),textures,blocks:[...blocks].map(([k,v])=>k+','+v.join(','))});
+          const data=()=>({version:2,size:W,pos:pos.toArray(),textures,shapes,prefabs,objects:objs.children.map(m=>m.userData),blocks:[...blocks].map(([k,v])=>k+','+v.join(','))});
           function save(){if(timer){clearTimeout(timer);timer=0}if(name)try{store.write(name,JSON.stringify(data()))}catch{say('Не удалось сохранить проект')}}
           function later(){clearTimeout(timer);timer=setTimeout(save,700)}
           document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
           function open(d){
+           shapes=d.shapes||[];prefabs=d.prefabs||[];geo.length=6;shapes.forEach(addShape);listShapes();
            const list=d.blocks.map(s=>s.split(',').map(Number));
            if(!d.textures.length||!d.textures.every(t=>t.startsWith('data:image/'))||!list.every(b=>b.length===6&&geo[b[3]]&&d.textures[b[5]]&&inside(b[0],b[1],b[2])))throw 0;
            chunks.forEach(c=>{c.group.children.forEach(m=>m.dispose());scene.remove(c.group)});
-           chunks.clear();blocks.clear();dirty.clear();history=[];box=pa=clip=null;frame.visible=false;actions();
+           chunks.clear();blocks.clear();dirty.clear();history=[];pa=clip=null;sel.clear();frame.visible=false;guide.visible=false;showSel();
            textures=d.textures;mats=textures.map(material);curTex=0;showTex();
            list.forEach(b=>set(b.slice(0,3).join(','),b.slice(3)));rebuild();
+           loadObjects(d.objects||[]);
            pos.fromArray(d.pos||[512,4,520]);
           }
           function projects(){$('proj').replaceChildren(...store.list().map(n=>new Option(decodeURIComponent(n),n,false,n===name)))}
@@ -184,9 +193,10 @@ jobs:
           }
           $('yaml').onclick=()=>download('project.yaml',new Blob([jsyaml.dump(data(),{lineWidth:-1})]));
           $('glb').onclick=()=>{
-           if(!blocks.size){say('Сначала постройте что-нибудь');return}
+           if(!blocks.size&&!objs.children.length){say('Сначала постройте что-нибудь');return}
            const group=new THREE.Group();
            blocks.forEach((v,k)=>group.add(meshFor(k,new THREE.Mesh(geo[v[0]],mats[v[2]]))));
+           objs.children.forEach(m=>group.add(m.clone()));
            new THREE.GLTFExporter().parse(group,r=>download('model.glb',new Blob([r])),()=>say('Не удалось создать модель'),{binary:true});
           };
           $('load').onchange=async e=>{
@@ -196,45 +206,109 @@ jobs:
           };
 
           /* инструменты */
-          const tools={add:'Блок',del:'Удалить',wall:'Стена А→Б',floor:'Пол А→Б',select:'Выделить А→Б',paste:'Вставить',paint:'Покрасить'};
+          const tools={add:'Блок',del:'Удалить',wall:'Стена А→Б',floor:'Пол А→Б',select:'Выделить А→Б',pick:'Выбрать по одному',paste:'Вставить',paint:'Покрасить',obj:'＋ Фигура',osel:'Выбрать фигуры',omove:'Переместить фигуры',oput:'Вставить фигуры'};
           for(const id in tools){
            const b=document.createElement('button');b.textContent=tools[id];b.dataset.t=id;if(id===tool)b.className='on';
            b.onclick=()=>use(id);$('tools').append(b);
           }
-          function use(id){tool=id;pa=null;[...$('tools').children].forEach(b=>b.className=b.dataset.t===id?'on':'');say(id==='paste'&&!clip?'Сначала выделите и скопируйте':'Нажмите на место в мире')}
+          function use(id){tool=id;pa=null;frame.visible=guide.visible=false;[...$('tools').children].forEach(b=>b.className=b.dataset.t===id?'on':'');say(id==='paste'&&!clip?'Сначала выделите и скопируйте':'Нажмите на место в мире')}
           for(let i=1;i<=32;i++)$('h').add(new Option('Высота стены '+i,i,false,i===4));
           const rot=()=>((Math.round(yaw/(Math.PI/2))%4)+4)%4;
           const block=()=>[+$('shape').value,rot(),curTex];
-          const picked=()=>[...blocks.keys()].filter(k=>xyz(k).every((c,i)=>c>=box[0][i]&&c<=box[1][i]));
-          function showBox(){
-           frame.visible=!!box;
-           if(box){frame.box.min.fromArray(box[0]);frame.box.max.fromArray(box[1]).addScalar(1)}
+          const picked=()=>[...sel].filter(k=>blocks.has(k));
+          const edges=new THREE.EdgesGeometry(new THREE.BoxGeometry(1.03,1.03,1.03)).attributes.position.array;
+          function showSel(){
+           const out=[];picked().slice(0,4000).forEach(k=>{const p=xyz(k);edges.forEach((v,i)=>out.push(v+p[i%3]+.5))});
+           marks.geometry.dispose();marks.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(out,3));
            actions();
           }
           const span=(a,b)=>[a.map((v,i)=>Math.min(v,b[i])),a.map((v,i)=>Math.max(v,b[i]))];
-          function move(dx,dz){
-           edit(()=>{const l=picked().map(k=>[xyz(k),blocks.get(k)]);l.forEach(([p])=>set(key(...p),null));l.forEach(([[x,y,z],v])=>set(key(x+dx,y,z+dz),v))});
-           box.forEach(p=>{p[0]+=dx;p[2]+=dz});showBox();
+          function transform(fn){
+           edit(()=>{const l=picked().map(k=>[xyz(k),blocks.get(k)]),n=l.map(([p,v])=>[fn(p),v]).filter(([p])=>inside(...p));
+            if(n.length<l.length){say('Дальше край карты');return}
+            l.forEach(([p])=>set(key(...p),null));n.forEach(([p,v])=>set(key(...p),v));sel=new Set(n.map(([p])=>key(...p)))});
+           showSel();
           }
-          const away=s=>{const r=rot();move([0,-1,0,1][r]*s,[-1,0,1,0][r]*s)};
+          const away=s=>{const r=rot(),dx=[0,-1,0,1][r]*s,dz=[-1,0,1,0][r]*s;transform(([x,y,z])=>[x+dx,y,z+dz])};
           function height(d){
            edit(()=>{const top={};picked().forEach(k=>{const [x,y,z]=xyz(k),c=x+','+z;if(!(top[c]>=y))top[c]=y});
-            for(const c in top){const [x,z]=c.split(',').map(Number),y=top[c];d>0?set(key(x,y+1,z),blocks.get(key(x,y,z))):set(key(x,y,z),null)}});
-           box[1][1]=Math.max(box[0][1],Math.min(TOP-1,box[1][1]+d));showBox();
+            for(const c in top){const [x,z]=c.split(',').map(Number),y=top[c],k=key(x,y,z);
+             if(d<0){set(k,null);sel.delete(k);if(sel.has(key(x,y-1,z)))continue;if(blocks.has(key(x,y-1,z)))sel.add(key(x,y-1,z))}
+             else if(y+1<TOP){set(key(x,y+1,z),[...blocks.get(k)]);sel.add(key(x,y+1,z))}}});
+           showSel();
+          }
+          function smooth(){
+           let n=0;
+           edit(()=>{const found=[];picked().forEach(k=>{const [x,y,z]=xyz(k),v=blocks.get(k);if(v[0]&&v[0]!==5)return;
+            const o=[[1,0],[0,-1],[-1,0],[0,1]].map(([i,j])=>!blocks.has(key(x+i,y,z+j)));
+            const r=[0,1,2,3].find(r=>o[r]&&o[(r+1)%4]&&!o[(r+2)%4]&&!o[(r+3)%4]);
+            if(r!==undefined)found.push([k,[5,r,v[2]]])});
+            found.forEach(([k,v])=>set(k,v));n=found.length});
+           say(n?'Скруглено углов: '+n:'В выделении нет внешних углов');
+          }
+          function copied(){
+           const l=picked().map(k=>[xyz(k),[...blocks.get(k)]]);if(!l.length)return null;
+           const m=[0,1,2].map(i=>l.reduce((a,c)=>Math.min(a,c[0][i]),1e9));
+           return l.map(([p,v])=>[p.map((c,i)=>c-m[i]),v]);
           }
           const acts={
-           'Вырезать':()=>edit(()=>picked().forEach(k=>set(k,null))),
-           'Выше':()=>height(1),'Ниже':()=>height(-1),
-           'От себя':()=>away(1),'К себе':()=>away(-1),
-           'Копировать':()=>{clip=picked().map(k=>[xyz(k).map((c,i)=>c-box[0][i]),[...blocks.get(k)]]);use('paste')},
-           'Повернуть 90°':()=>{
-            if(!clip){say('Сначала нажмите «Копировать»');return}
-            const m=Math.max(...clip.map(c=>c[0][0]));
-            clip=clip.map(([[x,y,z],v])=>[[z,y,m-x],[v[0],(v[1]+1)%4,v[2]]]);say('Копия повёрнута, нажмите на место')},
-           'Снять':()=>{box=null;showBox()}};
-          function actions(){
-           $('sel').replaceChildren(...(box?Object.keys(acts):[]).map(t=>{const b=document.createElement('button');b.textContent=t;b.onclick=acts[t];return b}));
+           'Вырезать':()=>{edit(()=>picked().forEach(k=>set(k,null)));sel.clear();showSel()},
+           'Выше':()=>height(1),'Ниже':()=>height(-1),'От себя':()=>away(1),'К себе':()=>away(-1),
+           'Сгладить углы':smooth,
+           'Покрасить всё':()=>edit(()=>picked().forEach(k=>{const v=blocks.get(k);set(k,[v[0],v[1],curTex])})),
+           'Повернуть блоки':()=>edit(()=>picked().forEach(k=>{const v=blocks.get(k);set(k,[v[0],(v[1]+1)%4,v[2]])})),
+           'Копировать':()=>{clip=copied();if(clip)use('paste')},
+           'Сохранить объект':()=>{const c=copied(),t=c&&prompt('Название объекта','Объект '+(prefabs.length+1));if(t){prefabs.push({name:t,blocks:c});later();showSel()}},
+           'Повернуть копию':()=>{if(!clip){say('Сначала скопируйте');return}const m=clip.reduce((a,c)=>Math.max(a,c[0][0]),0);clip=clip.map(([[x,y,z],v])=>[[z,y,m-x],[v[0],(v[1]+1)%4,v[2]]]);say('Копия повёрнута')},
+           'Снять':()=>{sel.clear();showSel()}};
+          function button(t,fn){const b=document.createElement('button');b.textContent=t;b.onclick=fn;return b}
+          function blockActions(){
+           const list=picked().length?Object.keys(acts):clip?['Повернуть копию']:[];
+           $('sel').replaceChildren(...list.map(t=>button(t,acts[t])),...prefabs.filter(p=>p.blocks).map(p=>button('📦 '+p.name,()=>{clip=p.blocks;use('paste');actions()})));
           }
+          const snap=(a,p)=>Math.abs(p[0]-a[0])>=Math.abs(p[2]-a[2])?[p[0],a[1],a[2]]:[a[0],a[1],p[2]];
+          function preview(){
+           guide.visible=!!pa;if(!pa){frame.visible=false;return}
+           const r=cast(...(aim||[innerWidth/2,innerHeight/2])),t=r&&(tool==='select'?r.hit||r.free:r.free||r.hit);
+           frame.visible=!!t;if(!t)return;
+           const [m,n]=span(pa,tool==='wall'?snap(pa,t):t);
+           if(tool==='wall')n[1]=pa[1]+ +$('h').value-1;
+           frame.box.min.fromArray(m);frame.box.max.fromArray(n).addScalar(1);
+          }
+          function startGuide(a){
+           const [x,y,z]=a,c=[x+.5,y+.05,z+.5],out=[];
+           for(const [i,j] of [[1,0],[-1,0],[0,1],[0,-1]])out.push(...c,c[0]+i*64,c[1],c[2]+j*64);
+           guide.geometry.dispose();guide.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(out,3));
+          }
+
+          /* свои формы */
+          function addShape(s){
+           let pts=s.pts;
+           for(let n=0;n<s.soft;n++)pts=pts.flatMap((p,i)=>{const q=pts[(i+1)%pts.length];return[[p[0]*.75+q[0]*.25,p[1]*.75+q[1]*.25],[p[0]*.25+q[0]*.75,p[1]*.25+q[1]*.75]]});
+           const e=s.soft?.06:0;
+           geo.push(new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],-p[1]))),
+            {depth:s.h-2*e,bevelEnabled:!!e,bevelThickness:e,bevelSize:e,bevelOffset:-e,bevelSegments:3}).rotateX(-Math.PI/2).translate(0,e-.5,0));
+          }
+          function listShapes(){
+           while($('shape').length>6)$('shape').remove(6);
+           shapes.forEach((s,i)=>$('shape').add(new Option('Моя форма '+(i+1),6+i)));
+          }
+          let pts=[];const mc=$('mc'),m2=mc.getContext('2d');
+          function drawPts(){
+           m2.clearRect(0,0,320,320);m2.strokeStyle='#ccd';m2.beginPath();
+           for(let i=0;i<=320;i+=40){m2.moveTo(i,0);m2.lineTo(i,320);m2.moveTo(0,i);m2.lineTo(320,i)}m2.stroke();
+           m2.strokeStyle=m2.fillStyle='#123';m2.beginPath();pts.forEach((p,i)=>m2[i?'lineTo':'moveTo']((p[0]+.5)*320,(p[1]+.5)*320));m2.closePath();m2.stroke();
+           pts.forEach(p=>m2.fillRect((p[0]+.5)*320-5,(p[1]+.5)*320-5,10,10));
+          }
+          mc.onpointerdown=e=>{const r=mc.getBoundingClientRect(),f=v=>Math.max(0,Math.min(8,Math.round(v*8)))/8-.5;pts.push([f((e.clientX-r.x)/r.width),f((e.clientY-r.y)/r.height)]);drawPts()};
+          $('mk').onclick=()=>{pts=[];drawPts();$('maker').style.display='flex'};
+          $('mback').onclick=()=>{pts.pop();drawPts()};
+          $('mno').onclick=()=>$('maker').style.display='none';
+          $('mok').onclick=()=>{
+           if(pts.length<3){alert('Нужно хотя бы 3 точки');return}
+           const s={pts,h:+$('mh').value,soft:+$('ms').value};shapes.push(s);addShape(s);listShapes();
+           $('shape').value=5+shapes.length;$('maker').style.display='none';use('add');later();
+          };
           function cast(px,py){
            const ray=new THREE.Raycaster();ray.setFromCamera({x:px/innerWidth*2-1,y:1-py/innerHeight*2},cam);
            const o=ray.ray.origin,d=ray.ray.direction,p=new V();let prev=null;
@@ -248,31 +322,117 @@ jobs:
            return null;
           }
           function tap(x,y){
+           if(tool[0]==='o'){otap(x,y);return}
            const r=cast(x,y);if(!r||!(r.hit||r.free)){say('Слишком далеко или мимо');return}
            const on=r.hit||r.free,free=r.free||r.hit;
            if(tool==='add')edit(()=>set(key(...free),block()));
            else if(tool==='del'){if(r.hit)edit(()=>set(key(...r.hit),null))}
            else if(tool==='paint'){if(r.hit)edit(()=>{const v=blocks.get(key(...r.hit));set(key(...r.hit),[v[0],v[1],curTex])})}
            else if(tool==='paste'){if(clip)edit(()=>clip.forEach(([p,v])=>set(key(...p.map((c,i)=>c+free[i])),[...v])))}
+           else if(tool==='pick'){if(r.hit){const k=key(...r.hit);sel.delete(k)||sel.add(k);showSel()}}
            else{
-            const p=tool==='select'?on:free;
-            if(!pa){pa=p;say('Точка А есть, нажмите точку Б');return}
-            const a=pa;pa=null;say('');
-            if(tool==='select'){box=span(a,p);showBox();return}
+            let p=tool==='select'?on:free;
+            if(!pa){pa=p;startGuide(p);say(tool==='wall'?'Стена пойдёт по одной из 4 линий. Наведите + и нажмите Б':'Точка А есть, нажмите точку Б');return}
+            const a=pa;pa=null;say('');preview();
+            if(tool==='select'){const [m,n]=span(a,p);blocks.forEach((v,k)=>{if(xyz(k).every((c,i)=>c>=m[i]&&c<=n[i]))sel.add(k)});showSel();return}
             const b=block();
             edit(()=>{
              if(tool==='floor'){const [m,n]=span(a,p);for(let x=m[0];x<=n[0];x++)for(let z=m[2];z<=n[2];z++)set(key(x,a[1],z),b)}
-             else{const n=Math.max(Math.abs(p[0]-a[0]),Math.abs(p[2]-a[2]),1);
-              for(let i=0;i<=n;i++){const x=Math.round(a[0]+(p[0]-a[0])*i/n),z=Math.round(a[2]+(p[2]-a[2])*i/n);
-               for(let j=0;j<+$('h').value;j++)set(key(x,a[1]+j,z),b)}}
+             else{const [m,n]=span(a,snap(a,p));for(let x=m[0];x<=n[0];x++)for(let z=m[2];z<=n[2];z++)for(let j=0;j<+$('h').value;j++)set(key(x,a[1]+j,z),b)}
             });
            }
+          }
+
+          /* свободные фигуры */
+          const objs=new THREE.Group(),helpers=new THREE.Group();scene.add(objs,helpers);
+          const prims=[geo[0],new THREE.SphereGeometry(.5,24,16),new THREE.CylinderGeometry(.5,.5,1,24),new THREE.ConeGeometry(.5,1,24),
+           new THREE.CapsuleGeometry(.25,.5,6,16),new THREE.TorusGeometry(.35,.15,12,24),geo[4],geo[5]];
+          const gm=s=>s<100?prims[s]:geo[s-100];
+          let osel=new Set(),oclip=null,gizmo='move',multi=false,mirrorX=null;
+          function addObj(d){
+           if(!gm(d.s)||!mats[d.t])return null;
+           const m=new THREE.Mesh(gm(d.s),mats[d.t]);m.userData=d;
+           m.position.fromArray(d.p);m.rotation.set(...d.r.map(v=>v*Math.PI/180));m.scale.fromArray(d.k);objs.add(m);return m;
+          }
+          function loadObjects(l){objs.clear();osel.clear();l.forEach(d=>addObj(structuredClone(d)));marksObj()}
+          function marksObj(){helpers.clear();osel.forEach(m=>{m.updateMatrixWorld();helpers.add(new THREE.BoxHelper(m,0x00ffff))})}
+          function oedit(fn){
+           const h={o:JSON.stringify(objs.children.map(m=>m.userData))};
+           change=new Map();fn();if(change.size)h.b=change;change=null;
+           history.push(h);if(history.length>40)history.shift();rebuild();marksObj();actions();later();
+          }
+          const apply=(m,d)=>{m.userData=d;m.position.fromArray(d.p);m.rotation.set(...d.r.map(v=>v*Math.PI/180));m.scale.fromArray(d.k);m.material=mats[d.t]};
+          const step=()=>+$('step').value,grid=v=>Math.round(v/step())*step();
+          const center=()=>{const b=new THREE.Box3();osel.forEach(m=>b.expandByObject(m));return b.getCenter(new V())};
+          function change1(axis,s){
+           if(!osel.size)return;
+           const c=center();
+           oedit(()=>osel.forEach(m=>{const d=structuredClone(m.userData);
+            if(gizmo==='move')d.p[axis]+=s*step();
+            if(gizmo==='size')d.k[axis]=Math.sign(d.k[axis])*Math.max(.05,Math.abs(d.k[axis])+s*step());
+            if(gizmo==='turn'){
+             const ax=new V().setComponent(axis,1),q=new THREE.Quaternion().setFromAxisAngle(ax,s*Math.PI/12);
+             d.p=new V().fromArray(d.p).sub(c).applyQuaternion(q).add(c).toArray();
+             const e=new THREE.Euler().setFromQuaternion(q.multiply(m.quaternion));d.r=[e.x,e.y,e.z].map(v=>v*180/Math.PI);
+            }
+            apply(m,d)}));
+          }
+          const copyObjs=()=>{const c=center(),y=new THREE.Box3();osel.forEach(m=>y.expandByObject(m));return[...osel].map(m=>{const d=structuredClone(m.userData);d.p=[d.p[0]-c.x,d.p[1]-y.min.y,d.p[2]-c.z];return d})};
+          function point(x,y){
+           const ray=new THREE.Raycaster();ray.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},cam);
+           const o=ray.intersectObjects(objs.children)[0],c=cast(x,y);
+           const cd=c?new V().fromArray(c.free||c.hit).addScalar(.5).distanceTo(ray.ray.origin):1e9;
+           if(o&&o.distance<cd+.5)return{mesh:o.object,p:o.point,n:o.face.normal.clone().transformDirection(o.object.matrixWorld)};
+           if(!c||!c.free)return null;
+           const n=c.hit?new V().fromArray(c.free).sub(new V().fromArray(c.hit)):new V(0,1,0);
+           return{p:new V().fromArray(c.free).addScalar(.5).addScaledVector(n,-.5),n};
+          }
+          function otap(x,y){
+           const r=point(x,y);if(!r){say('Мимо');return}
+           if(tool==='osel'){
+            if(!r.mesh)return;
+            if(!multi){const had=osel.has(r.mesh);osel.clear();if(!had)osel.add(r.mesh)}else osel.delete(r.mesh)||osel.add(r.mesh);
+            sel.clear();showSel();marksObj();return;
+           }
+           const at=[grid(r.p.x),grid(r.p.y),grid(r.p.z)];
+           if(tool==='obj'){
+            const own=$('prim').value==='own',s=own?100+ +$('shape').value:+$('prim').value;
+            const p=r.p.clone().addScaledVector(r.n,.5).toArray().map(grid);
+            oedit(()=>{const m=addObj({s,t:curTex,p,r:[0,rot()*90,0],k:[1,1,1]});osel.clear();osel.add(m)});
+           }
+           if(tool==='omove'&&osel.size){const c=center(),b=new THREE.Box3();osel.forEach(m=>b.expandByObject(m));
+            const d=[at[0]-c.x,at[1]-b.min.y,at[2]-c.z];
+            oedit(()=>osel.forEach(m=>{const u=structuredClone(m.userData);u.p=u.p.map((v,i)=>v+d[i]);apply(m,u)}))}
+           if(tool==='oput'&&oclip)oedit(()=>{osel.clear();oclip.forEach(c=>{const d=structuredClone(c);d.p=d.p.map((v,i)=>v+at[i]);const m=addObj(d);if(m)osel.add(m)})});
+          }
+          function actions(){
+           if(!osel.size){
+            blockActions();
+            if(picked().length)$('sel').prepend(button('В фигуры',()=>{oedit(()=>{osel.clear();picked().forEach(k=>{const v=blocks.get(k);const m=addObj({s:100+v[0],t:v[2],p:xyz(k).map(c=>c+.5),r:[0,v[1]*90,0],k:[1,1,1]});osel.add(m);set(k,null)});sel.clear();showSel()});use('osel')}));
+            $('sel').append(...prefabs.filter(p=>p.objs).map(p=>button('🗿 '+p.name,()=>{oclip=p.objs;use('oput')})));
+            return;
+           }
+           const names={move:'Сдвиг',turn:'Поворот',size:'Размер'};
+           const list=[button('Режим: '+names[gizmo],()=>{gizmo={move:'turn',turn:'size',size:'move'}[gizmo];actions()})];
+           ['X','Y','Z'].forEach((n,i)=>list.push(button(n+' −',()=>change1(i,-1)),button(n+' +',()=>change1(i,1))));
+           list.push(
+            button(multi?'Несколько: да':'Несколько: нет',()=>{multi=!multi;use('osel');actions()}),
+            button('Копия',()=>{oclip=copyObjs();use('oput')}),
+            button(mirrorX===null?'Ось зеркала здесь':'Сбросить ось',()=>{mirrorX=mirrorX===null?center().x:null;say(mirrorX===null?'':'Ось зеркала задана по центру выбранного');actions()}),
+            button('Отразить копию',()=>{if(mirrorX===null){say('Сначала выберите середину фигуры (тело) и задайте ось зеркала');return}
+             oedit(()=>[...osel].forEach(m=>{const d=structuredClone(m.userData);d.p[0]=2*mirrorX-d.p[0];d.r=[d.r[0],-d.r[1],-d.r[2]];d.k[0]*=-1;addObj(d)}))}),
+            button('Текстура',()=>oedit(()=>osel.forEach(m=>apply(m,{...m.userData,t:curTex})))),
+            button('Сохранить объект',()=>{const t=prompt('Название объекта','Статуя');if(t){prefabs.push({name:t,objs:copyObjs()});later();say('Объект сохранён')}}),
+            button('Удалить',()=>oedit(()=>{osel.forEach(m=>objs.remove(m));osel.clear()})),
+            button('Снять',()=>{osel.clear();marksObj();actions()}));
+           $('sel').replaceChildren(...list);
           }
 
           /* управление */
           let look=null,joy=null,mx=0,my=0,vy=0;
           R.domElement.onpointerdown=e=>{if(!look){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};R.domElement.setPointerCapture(e.pointerId)}};
           R.domElement.onpointermove=e=>{
+           aim=null;
            if(!look||e.pointerId!==look.id)return;
            const dx=e.clientX-look.x,dy=e.clientY-look.y;look.x=e.clientX;look.y=e.clientY;look.moved+=Math.abs(dx)+Math.abs(dy);
            if(look.moved>10){yaw-=dx*.006;pitch=Math.max(-1.5,Math.min(1.5,pitch-dy*.006))}
@@ -289,19 +449,28 @@ jobs:
 
           /* редактор текстур */
           const pc=$('pc'),p2=pc.getContext('2d');let mode='pen',down=false;
-          $('draw').onclick=()=>{const i=new Image();i.onload=()=>{p2.clearRect(0,0,32,32);p2.drawImage(i,0,0,32,32);$('paint').style.display='flex'};i.src=textures[curTex]};
-          for(const id of ['pen','fill','pick'])$(id).onclick=()=>{mode=id;['pen','fill','pick'].forEach(n=>$(n).className=n===id?'on':'')};
+          let prev=null;
+          const tabs=['pen','fill','pick','pan'];
+          function setRes(img,n){pc.width=pc.height=n;p2.imageSmoothingEnabled=false;p2.drawImage(img,0,0,n,n);$('res').value=n}
+          $('draw').onclick=()=>{const i=new Image();i.onload=()=>{setRes(i,i.width);$('paint').style.display='flex'};i.src=textures[curTex]};
+          $('res').onchange=()=>{const c=document.createElement('canvas');c.width=c.height=pc.width;c.getContext('2d').drawImage(pc,0,0);setRes(c,+$('res').value)};
+          $('zoom').onchange=()=>pc.style.width=$('zoom').value*100+'%';
+          for(const id of tabs)$(id).onclick=()=>{mode=id;tabs.forEach(n=>$(n).className=n===id?'on':'');pc.style.touchAction=id==='pan'?'pan-x pan-y':'none'};
           function dot(e){
-           const r=pc.getBoundingClientRect(),x=Math.floor((e.clientX-r.x)/r.width*32),y=Math.floor((e.clientY-r.y)/r.height*32);
-           if(x<0||y<0||x>31||y>31)return;
+           const N=pc.width,r=pc.getBoundingClientRect(),x=Math.floor((e.clientX-r.x)/r.width*N),y=Math.floor((e.clientY-r.y)/r.height*N);
+           if(x<0||y<0||x>=N||y>=N||mode==='pan')return;
            if(mode==='pick'){$('color').value='#'+[...p2.getImageData(x,y,1,1).data].slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');return}
            p2.fillStyle=$('color').value;
-           if(mode==='pen'){p2.fillRect(x,y,1,1);return}
-           const d=new Uint32Array(p2.getImageData(0,0,32,32).data.buffer),from=d[y*32+x],seen=new Set(),q=[y*32+x];
-           while(q.length){const i=q.pop();if(i<0||i>1023||seen.has(i)||d[i]!==from)continue;seen.add(i);p2.fillRect(i%32,i>>5,1,1);
-            q.push(i-32,i+32);if(i%32)q.push(i-1);if(i%32<31)q.push(i+1)}
+           if(mode==='pen'){
+            const s=+$('brush').value,o=prev||[x,y],n=Math.max(Math.abs(x-o[0]),Math.abs(y-o[1]),1);
+            for(let i=0;i<=n;i++)p2.fillRect(Math.round(o[0]+(x-o[0])*i/n)-(s>>1),Math.round(o[1]+(y-o[1])*i/n)-(s>>1),s,s);
+            prev=[x,y];return;
+           }
+           const d=new Uint32Array(p2.getImageData(0,0,N,N).data.buffer),from=d[y*N+x],seen=new Uint8Array(N*N),q=[y*N+x];
+           while(q.length){const i=q.pop();if(i<0||i>=N*N||seen[i]||d[i]!==from)continue;seen[i]=1;p2.fillRect(i%N,i/N|0,1,1);
+            q.push(i-N,i+N);if(i%N)q.push(i-1);if(i%N<N-1)q.push(i+1)}
           }
-          pc.onpointerdown=e=>{down=true;pc.setPointerCapture(e.pointerId);dot(e)};
+          pc.onpointerdown=e=>{if(mode==='pan')return;down=true;prev=null;pc.setPointerCapture(e.pointerId);dot(e)};
           pc.onpointermove=e=>{if(down&&mode==='pen')dot(e)};
           pc.onpointerup=pc.onpointercancel=()=>down=false;
           const done=()=>$('paint').style.display='none';
@@ -328,6 +497,7 @@ jobs:
             if(view===1)cam.lookAt(pos);
            }
            avatar.visible=view>0;avatar.position.set(pos.x,pos.y-.8,pos.z);avatar.rotation.y=yaw;
+           if(pa&&now%5<2)preview();
            R.render(scene,cam);
           });
           </script></body></html>
@@ -360,7 +530,7 @@ jobs:
                   minSdk 26
                   targetSdk 34
                   versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
-                  versionName '2.0'
+                  versionName '5.0'
               }
               signingConfigs {
                   debug {

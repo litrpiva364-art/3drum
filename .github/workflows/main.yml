@@ -28,235 +28,316 @@ jobs:
           mkdir -p android/app/src/main/java/com/example/roomeditor android/app/src/main/assets
           cat > android/app/src/main/assets/index.html <<'PAGE_EOF'
           <!doctype html>
-          <html lang="ru">
-          <head>
-          <meta charset="utf-8">
-          <meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>Редактор комнат и рельефа</title>
+          <html lang="ru"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <title>Строитель пространств</title>
           <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-          <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+          <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/GLTFExporter.js"></script>
           <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
           <style>
-          :root{color-scheme:light;--bg:#e7ecef;--panel:#fff;--ink:#17242d;--line:#b7c4cc;--on:#0b6e75}
-          @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#14202a;--panel:#1d2d39;--ink:#e6eef2;--line:#405461;--on:#35a7a0}}
-          *{box-sizing:border-box}
-          body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
-          header{padding:8px;background:var(--panel);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-          button,select,input,.file{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
-          button[aria-pressed=true]{background:var(--on);color:var(--panel)}
-          label{display:flex;gap:4px;align-items:center}
-          input[type=number]{width:64px}
-          .file input{display:none}
-          main{display:flex;flex-wrap:wrap;gap:8px;padding:8px}
-          #plan,#view{flex:1 1 320px;aspect-ratio:1;max-width:100%;min-width:0;border:1px solid var(--line)}
-          #plan{touch-action:none;cursor:crosshair}
-          #view{overflow:hidden}
-          </style>
-          </head>
-          <body>
-          <header id="tools"></header>
-          <header>
-          <label>Кисть <input id="size" type="number" min="1" max="20" value="3"></label>
-          <label>Высота / шаг <input id="h" type="number" min="0" max="64" value="4"></label>
-          <label>Форма <select id="shape"><option value="square">квадрат</option><option value="circle">круг</option><option value="diamond">ромб</option><option value="tri">треугольник</option></select></label>
-          <label>Текстура <select id="tex"></select></label>
-          <label class="file">Своя текстура<input id="img" type="file" accept="image/*"></label>
-          <button id="undo">Отменить</button><button id="redo">Вернуть</button><button id="clear">Очистить</button>
-          <button id="save">Скачать YAML</button>
-          <label class="file">Открыть YAML<input id="load" type="file" accept=".yml,.yaml"></label>
-          </header>
-          <main><canvas id="plan" width="640" height="640"></canvas><div id="view"></div></main>
+          *{box-sizing:border-box;user-select:none}
+          html,body{margin:0;height:100%;overflow:hidden;font:14px system-ui,sans-serif;color:#fff;background:#8fb8d8}
+          canvas{display:block;touch-action:none}
+          button,select,.file{font:inherit;color:#fff;background:#1c2b36d9;border:2px solid #6d8797;border-radius:4px;padding:7px 9px;white-space:nowrap}
+          button.on{border-color:#ffd23f;background:#3d4f2a}
+          .row{display:flex;gap:4px;overflow-x:auto;padding:2px 4px}.row>*{flex:none}
+          #top,#bottom{position:fixed;left:0;right:0}#top{top:0}#bottom{bottom:0}
+          #tex img{width:40px;height:40px;image-rendering:pixelated;border:3px solid #6d8797}#tex img.on{border-color:#ffd23f}
+          #stick{position:fixed;left:14px;bottom:175px;width:110px;height:110px;border-radius:50%;background:#0004;border:2px solid #fff8;touch-action:none}
+          #fly{position:fixed;right:10px;bottom:175px;display:grid;gap:8px}#fly button{width:56px;height:50px;touch-action:none}
+          #msg{position:fixed;top:96px;width:100%;text-align:center;text-shadow:0 1px 3px #000;pointer-events:none}
+          #paint{position:fixed;inset:0;background:#14202af5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+          #pc{width:min(92vw,60vh);aspect-ratio:1;image-rendering:pixelated;background:#fff}
+          .file input{display:none}input[type=color]{width:52px;height:38px}
+          </style></head><body>
+          <div id="top">
+          <div class="row"><select id="proj"></select><button id="new">Новый проект</button><button id="view">Вид: 1 лицо</button><button id="yaml">Сохранить YAML</button><label class="file">Открыть YAML<input id="load" type="file" accept=".yaml,.yml"></label><button id="glb">Модель GLB</button></div>
+          <div class="row" id="sel"></div></div>
+          <div id="msg"></div><div id="stick"></div>
+          <div id="fly"><button id="up">▲</button><button id="down">▼</button></div>
+          <div id="bottom">
+          <div class="row"><select id="shape"><option value="0">Куб</option><option value="1">Плоская панель</option><option value="2">Полублок</option><option value="3">Ступень</option><option value="4">Скос</option><option value="5">Скруглённый угол</option></select><select id="h"></select><button id="draw">Рисовать текстуру</button><button id="undo">Отменить</button></div>
+          <div class="row" id="tools"></div><div class="row" id="tex"></div></div>
+          <div id="paint"><canvas id="pc" width="32" height="32"></canvas>
+          <div class="row"><input type="color" id="color" value="#a05a40"><button id="pen" class="on">Карандаш</button><button id="fill">Заливка</button><button id="pick">Пипетка</button></div>
+          <div class="row"><button id="pnew">Сохранить как новую</button><button id="pover">Заменить выбранную</button><button id="pclose">Закрыть</button></div></div>
           <script>
-          const N=64,P=10,$=id=>document.getElementById(id);
-          const names={raise:'Поднять',lower:'Опустить',set:'Задать высоту',smooth:'Сгладить',round:'Скруглить углы',paint:'Текстура',rect:'Платформа',room:'Комната',line:'Стена / коридор',stairs:'Ступени'};
-          let tool='raise',H=new Array(N*N).fill(0),T=new Array(N*N).fill(0),undo=[],redo=[],textures=[],mats=[],meshes=[],start=null,last=null,base=null;
+          const $=id=>document.getElementById(id),W=1024,TOP=64,V=THREE.Vector3;
+          const A=window.Android;
+          const store={
+           list:()=>A?JSON.parse(A.list()):Object.keys(localStorage).filter(k=>k.startsWith('p:')).map(k=>k.slice(2)),
+           read:n=>A?A.read(n):localStorage.getItem('p:'+n),
+           write:(n,t)=>A?A.write(n,t):localStorage.setItem('p:'+n,t)};
+          let blocks=new Map(),textures=[],mats=[],chunks=new Map(),dirty=new Set(),history=[],change=null;
+          let name='',tool='add',curTex=0,pa=null,box=null,clip=null,timer=0,view=0,yaw=0,pitch=-.35;
+          const pos=new V(512,4,520);
+          const say=t=>$('msg').textContent=t;
 
-          /* Текстуры */
-          function make(color,kind){
-            const c=document.createElement('canvas');c.width=c.height=32;
-            const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,32,32);
-            for(let i=0;i<90;i++){g.fillStyle=i%2?'#0002':'#fff2';g.fillRect(i*13%32,i*29%31,2,2)}
-            g.fillStyle='#0006';
-            if(kind==='brick')for(let y=0;y<32;y+=8){g.fillRect(0,y,32,1);g.fillRect(y%16?8:24,y,1,8)}
-            if(kind==='wood')for(let x=0;x<32;x+=8)g.fillRect(x,0,1,32);
-            if(kind==='tile'){g.fillRect(0,0,32,2);g.fillRect(0,0,2,32)}
+          /* сцена */
+          const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(R.domElement);
+          const scene=new THREE.Scene();scene.background=new THREE.Color(0x8fb8d8);scene.fog=new THREE.Fog(0x8fb8d8,90,220);
+          const cam=new THREE.PerspectiveCamera(70,1,.1,300);cam.rotation.order='YXZ';
+          scene.add(new THREE.HemisphereLight(0xffffff,0x556655,.85));
+          const sun=new THREE.DirectionalLight(0xffffff,.4);sun.position.set(3,8,5);scene.add(sun);
+          const gc=document.createElement('canvas');gc.width=gc.height=32;const g2=gc.getContext('2d');
+          g2.fillStyle='#6b8f5a';g2.fillRect(0,0,32,32);g2.strokeStyle='#55744a';g2.strokeRect(0,0,32,32);
+          const gt=new THREE.CanvasTexture(gc);gt.wrapS=gt.wrapT=THREE.RepeatWrapping;gt.repeat.set(W,W);
+          const floor=new THREE.Mesh(new THREE.PlaneGeometry(W,W),new THREE.MeshLambertMaterial({map:gt}));
+          floor.rotation.x=-Math.PI/2;floor.position.set(W/2,-.002,W/2);scene.add(floor);
+          const avatar=new THREE.Mesh(new THREE.BoxGeometry(.6,1.7,.4),new THREE.MeshLambertMaterial({color:0x3367aa}));scene.add(avatar);
+          const frame=new THREE.Box3Helper(new THREE.Box3(),0xffd23f);frame.visible=false;scene.add(frame);
+
+          /* формы */
+          function extrude(points){
+           const s=new THREE.Shape(points.map(p=>new THREE.Vector2(p[0],p[1])));
+           return new THREE.ExtrudeGeometry(s,{depth:1,bevelEnabled:false}).translate(0,0,-.5);
+          }
+          const arc=[[-.5,-.5]];for(let i=0;i<=10;i++){const a=i*Math.PI/20;arc.push([-.5+Math.cos(a),-.5+Math.sin(a)])}
+          const geo=[new THREE.BoxGeometry(1,1,1),
+           new THREE.BoxGeometry(1,1,.12).translate(0,0,-.44),
+           new THREE.BoxGeometry(1,.5,1).translate(0,-.25,0),
+           extrude([[-.5,-.5],[.5,-.5],[.5,.5],[0,.5],[0,0],[-.5,0]]).rotateY(Math.PI/2),
+           extrude([[-.5,-.5],[.5,-.5],[.5,.5]]).rotateY(Math.PI/2),
+           extrude(arc).rotateX(-Math.PI/2)];
+
+          /* блоки */
+          const key=(x,y,z)=>x+','+y+','+z,xyz=k=>k.split(',').map(Number);
+          const inside=(x,y,z)=>x>=0&&x<W&&z>=0&&z<W&&y>=0&&y<TOP;
+          function set(k,v){
+           const [x,y,z]=xyz(k);if(!inside(x,y,z))return;
+           if(change&&!change.has(k))change.set(k,blocks.get(k));
+           v?blocks.set(k,v):blocks.delete(k);
+           const c=(x>>4)+','+(z>>4);dirty.add(c);
+           if(!chunks.has(c))chunks.set(c,{keys:new Set(),group:new THREE.Group()});
+           v?chunks.get(c).keys.add(k):chunks.get(c).keys.delete(k);
+          }
+          function meshFor(k,m){
+           const [x,y,z]=xyz(k),v=blocks.get(k);
+           m.position.set(x+.5,y+.5,z+.5);m.rotation.set(0,v[1]*Math.PI/2,0);m.updateMatrix();return m;
+          }
+          const dummy=new THREE.Object3D();
+          function rebuild(){
+           for(const c of dirty){
+            const ch=chunks.get(c);ch.group.children.forEach(m=>m.dispose());ch.group.clear();
+            const by={};for(const k of ch.keys){const v=blocks.get(k);(by[v[0]+':'+v[2]]||=[]).push(k)}
+            for(const id in by){
+             const [s,t]=id.split(':'),m=new THREE.InstancedMesh(geo[s],mats[t],by[id].length);
+             by[id].forEach((k,i)=>m.setMatrixAt(i,meshFor(k,dummy).matrix));
+             m.frustumCulled=false;ch.group.add(m);
+            }
+            scene.add(ch.group);
+           }
+           dirty.clear();
+          }
+          function edit(fn){
+           change=new Map();fn();if(change.size){history.push(change);if(history.length>40)history.shift()}
+           change=null;rebuild();later();
+          }
+          $('undo').onclick=()=>{const h=history.pop();if(h){h.forEach((v,k)=>set(k,v));rebuild();later()}};
+
+          /* текстуры */
+          function material(data){
+           const t=new THREE.TextureLoader().load(data);t.magFilter=THREE.NearestFilter;t.wrapS=t.wrapT=THREE.RepeatWrapping;
+           return new THREE.MeshLambertMaterial({map:t,side:THREE.DoubleSide});
+          }
+          function showTex(){
+           $('tex').replaceChildren(...textures.map((d,i)=>{const e=new Image();e.src=d;e.className=i===curTex?'on':'';e.onclick=()=>{curTex=i;showTex()};return e}));
+          }
+          function starter(){
+           return ['#8d969b','#a85a45','#9b7044','#626a70','#d8d2c4'].map((col,n)=>{
+            const c=document.createElement('canvas');c.width=c.height=32;const g=c.getContext('2d');
+            g.fillStyle=col;g.fillRect(0,0,32,32);g.fillStyle='#0004';
+            if(n===1)for(let y=0;y<32;y+=8){g.fillRect(0,y,32,1);g.fillRect(y%16?8:24,y,1,8)}
+            if(n===2)for(let x=0;x<32;x+=8)g.fillRect(x,0,1,32);
+            if(n===0||n===3)for(let i=0;i<60;i++)g.fillRect(i*13%32,i*29%31,2,2);
             return c.toDataURL();
-          }
-          function addTexture(name,data){
-            const img=new Image();img.onload=draw;img.src=data;
-            const map=new THREE.TextureLoader().load(data,render);
-            map.magFilter=THREE.NearestFilter;
-            textures.push({name,data,img});mats.push(new THREE.MeshLambertMaterial({map}));
-            $('tex').add(new Option(name,textures.length-1));
+           });
           }
 
-          /* 3D */
-          const box=$('view'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,1,1000),r=new THREE.WebGLRenderer({antialias:true,alpha:true});
-          box.append(r.domElement);cam.position.set(55,60,70);
-          const orbit=new THREE.OrbitControls(cam,r.domElement);orbit.addEventListener('change',render);
-          scene.add(new THREE.HemisphereLight(0xffffff,0x445566,.8));
-          const sun=new THREE.DirectionalLight(0xffffff,.5);sun.position.set(30,60,10);scene.add(sun);
-          const cube=new THREE.BoxGeometry(1,1,1),dummy=new THREE.Object3D();
-          function render(){r.render(scene,cam)}
-          function resize(){const s=box.clientWidth;r.setSize(s,s,false);r.domElement.style.width=r.domElement.style.height='100%';render()}
-          function build(){
-            meshes.forEach(m=>{scene.remove(m);m.dispose()});
-            meshes=mats.map((mat,t)=>{
-              const ids=[];T.forEach((v,i)=>{if(v===t)ids.push(i)});
-              const m=new THREE.InstancedMesh(cube,mat,ids.length);
-              ids.forEach((i,k)=>{
-                const h=(H[i]+1)*.5;
-                dummy.position.set(i%N-N/2,h/2,(i/N|0)-N/2);dummy.scale.set(1,h,1);dummy.updateMatrix();
-                m.setMatrixAt(k,dummy.matrix);
-              });
-              m.frustumCulled=false;scene.add(m);return m;
-            });
-            render();
+          /* проекты */
+          const data=()=>({version:2,size:W,pos:pos.toArray(),textures,blocks:[...blocks].map(([k,v])=>k+','+v.join(','))});
+          function save(){if(timer){clearTimeout(timer);timer=0}if(name)try{store.write(name,JSON.stringify(data()))}catch{say('Не удалось сохранить проект')}}
+          function later(){clearTimeout(timer);timer=setTimeout(save,700)}
+          document.addEventListener('visibilitychange',()=>{if(document.hidden)save()});
+          function open(d){
+           const list=d.blocks.map(s=>s.split(',').map(Number));
+           if(!d.textures.length||!d.textures.every(t=>t.startsWith('data:image/'))||!list.every(b=>b.length===6&&geo[b[3]]&&d.textures[b[5]]&&inside(b[0],b[1],b[2])))throw 0;
+           chunks.forEach(c=>{c.group.children.forEach(m=>m.dispose());scene.remove(c.group)});
+           chunks.clear();blocks.clear();dirty.clear();history=[];box=pa=clip=null;frame.visible=false;actions();
+           textures=d.textures;mats=textures.map(material);curTex=0;showTex();
+           list.forEach(b=>set(b.slice(0,3).join(','),b.slice(3)));rebuild();
+           pos.fromArray(d.pos||[512,4,520]);
           }
+          function projects(){$('proj').replaceChildren(...store.list().map(n=>new Option(decodeURIComponent(n),n,false,n===name)))}
+          function create(title,d){
+           save();const base=encodeURIComponent(title.slice(0,30));let n=base,i=2;
+           while(store.list().includes(n))n=base+i++;
+           open(d||{textures:starter(),blocks:[]});name=n;save();projects();
+          }
+          $('new').onclick=()=>{const t=prompt('Название проекта','Проект');if(t)create(t)};
+          $('proj').onchange=e=>{save();name=e.target.value;open(JSON.parse(store.read(name)))};
 
-          /* План сверху */
-          const ctx=$('plan').getContext('2d');
-          function draw(){
-            ctx.imageSmoothingEnabled=false;
-            for(let i=0;i<N*N;i++){
-              const x=i%N*P,y=(i/N|0)*P,img=textures[T[i]].img;
-              if(img.complete)ctx.drawImage(img,x,y,P,P);
-              ctx.fillStyle=`rgba(255,255,255,${H[i]/90})`;ctx.fillRect(x,y,P,P);
-              ctx.fillStyle='#000a';
-              if(i%N&&H[i]!==H[i-1])ctx.fillRect(x,y,1,P);
-              if(i>=N&&H[i]!==H[i-N])ctx.fillRect(x,y,P,1);
-            }
+          /* вывод файлов */
+          function download(file,blob){
+           if(A){const f=new FileReader();f.onload=()=>A.export(file,f.result.split(',')[1]);f.readAsDataURL(blob);return}
+           const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file;a.click();
           }
-          function refresh(){draw();build()}
-
-          /* Инструменты */
-          const clamp=v=>Math.max(0,Math.min(64,Math.round(v)));
-          const inside=(x,y)=>x>=0&&y>=0&&x<N&&y<N;
-          function inShape(dx,dy,s){
-            const shape=$('shape').value;
-            if(shape==='circle')return dx*dx+dy*dy<=s*s;
-            if(shape==='diamond')return Math.abs(dx)+Math.abs(dy)<=s;
-            if(shape==='tri')return dy>=-s&&dy<=s&&Math.abs(dx)<=(dy+s)/2;
-            return Math.max(Math.abs(dx),Math.abs(dy))<=s;
-          }
-          function brush(cx,cy,fn){
-            const s=+$('size').value-1;
-            for(let y=cy-s;y<=cy+s;y++)for(let x=cx-s;x<=cx+s;x++)
-              if(inside(x,y)&&inShape(x-cx,y-cy,s))fn(y*N+x,x,y);
-          }
-          function around(src,x,y){
-            const a=[];
-            for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)
-              a.push(src[Math.max(0,Math.min(N-1,y+j))*N+Math.max(0,Math.min(N-1,x+i))]);
-            return a;
-          }
-          function apply(x,y){
-            const v=+$('h').value,t=+$('tex').value,src=H.slice();
-            brush(x,y,(i,cx,cy)=>{
-              if(tool==='raise')H[i]=clamp(H[i]+v);
-              if(tool==='lower')H[i]=clamp(H[i]-v);
-              if(tool==='set'){H[i]=clamp(v);T[i]=t}
-              if(tool==='paint')T[i]=t;
-              if(tool==='smooth')H[i]=clamp(around(src,cx,cy).reduce((a,b)=>a+b)/9);
-              if(tool==='round')H[i]=around(src,cx,cy).sort((a,b)=>a-b)[4];
-            });
-          }
-          function shapeTool(a,b){
-            H=base.h.slice();T=base.t.slice();
-            const v=clamp(+$('h').value),t=+$('tex').value;
-            const x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),y0=Math.min(a.y,b.y),y1=Math.max(a.y,b.y);
-            const put=(i,h)=>{H[i]=h;T[i]=t};
-            if(tool==='line'){
-              const n=Math.max(x1-x0,y1-y0,1);
-              for(let k=0;k<=n;k++)brush(Math.round(a.x+(b.x-a.x)*k/n),Math.round(a.y+(b.y-a.y)*k/n),i=>put(i,v));
-              return;
-            }
-            for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-              const i=y*N+x;
-              if(tool==='rect')put(i,v);
-              if(tool==='room')put(i,x===x0||x===x1||y===y0||y===y1?v:0);
-              if(tool==='stairs'){
-                const horiz=x1-x0>=y1-y0,len=(horiz?x1-x0:y1-y0)+1;
-                const d=horiz?Math.abs(x-a.x):Math.abs(y-a.y);
-                put(i,clamp(v*(Math.floor(d/+$('size').value)+1)/Math.ceil(len/+$('size').value)));
-              }
-            }
-          }
-          const pos=e=>{const b=$('plan').getBoundingClientRect(),f=v=>Math.max(0,Math.min(N-1,Math.floor(v*N)));return{x:f((e.clientX-b.left)/b.width),y:f((e.clientY-b.top)/b.height)}};
-          const snap=()=>({h:H.slice(),t:T.slice()});
-          function remember(s){undo.push(s);if(undo.length>50)undo.shift();redo=[]}
-          const dragTools=['rect','room','line','stairs'];
-          $('plan').onpointerdown=e=>{
-            $('plan').setPointerCapture(e.pointerId);
-            base=snap();remember(base);start=last=pos(e);
-            dragTools.includes(tool)?shapeTool(start,start):apply(start.x,start.y);
-            draw();
-          };
-          $('plan').onpointermove=e=>{
-            if(!start)return;
-            const p=pos(e);if(p.x===last.x&&p.y===last.y)return;
-            last=p;
-            dragTools.includes(tool)?shapeTool(start,p):apply(p.x,p.y);
-            draw();
-          };
-          $('plan').onpointerup=$('plan').onpointercancel=()=>{if(start){start=null;build()}};
-          function step(from,to){const s=from.pop();if(!s)return;to.push(snap());H=s.h;T=s.t;refresh()}
-          $('undo').onclick=()=>step(undo,redo);
-          $('redo').onclick=()=>step(redo,undo);
-          $('clear').onclick=()=>{remember(snap());H.fill(0);T.fill(0);refresh()};
-
-          /* YAML */
-          const rows=a=>Array.from({length:N},(_,y)=>a.slice(y*N,y*N+N).join(' '));
-          $('save').onclick=()=>{
-            const text=jsyaml.dump({version:1,size:N,textures:textures.map(({name,data})=>({name,data})),heights:rows(H),paint:rows(T)},{lineWidth:-1});
-            if(window.Android){Android.save(text);return}
-            const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/yaml'}));
-            a.download='scene.yaml';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+          $('yaml').onclick=()=>download('project.yaml',new Blob([jsyaml.dump(data(),{lineWidth:-1})]));
+          $('glb').onclick=()=>{
+           if(!blocks.size){say('Сначала постройте что-нибудь');return}
+           const group=new THREE.Group();
+           blocks.forEach((v,k)=>group.add(meshFor(k,new THREE.Mesh(geo[v[0]],mats[v[2]]))));
+           new THREE.GLTFExporter().parse(group,r=>download('model.glb',new Blob([r])),()=>say('Не удалось создать модель'),{binary:true});
           };
           $('load').onchange=async e=>{
-            const file=e.target.files[0];if(!file)return;
-            try{
-              const d=jsyaml.load(await file.text());
-              const read=a=>a.join(' ').split(' ').map(Number);
-              const h=read(d.heights),t=read(d.paint);
-              if(d.size!==N||h.length!==N*N||t.length!==N*N||!h.every(v=>v>=0&&v<=64)||!t.every(v=>d.textures[v])||!d.textures.every(x=>x.data.startsWith('data:image/')))throw 0;
-              remember({h:H.slice(),t:T.slice()});
-              textures=[];mats=[];$('tex').length=0;
-              d.textures.forEach(x=>addTexture(String(x.name),x.data));
-              H=h;T=t;refresh();
-            }catch{alert('Не удалось открыть файл: это не сцена из этого редактора или она повреждена.')}
-            e.target.value='';
-          };
-          $('img').onchange=e=>{
-            const file=e.target.files[0];if(!file)return;
-            const img=new Image();
-            img.onload=()=>{
-              const c=document.createElement('canvas');c.width=c.height=64;
-              c.getContext('2d').drawImage(img,0,0,64,64);
-              addTexture(file.name,c.toDataURL());$('tex').value=textures.length-1;
-              URL.revokeObjectURL(img.src);
-            };
-            img.src=URL.createObjectURL(file);
+           const f=e.target.files[0];if(!f)return;
+           try{create(f.name.replace(/\.ya?ml$/,''),jsyaml.load(await f.text()))}catch{say('Этот файл не открылся: нужен YAML из этой версии приложения')}
+           e.target.value='';
           };
 
-          Object.entries(names).forEach(([k,label])=>{
-            const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',k===tool);
-            b.onclick=()=>{tool=k;[...$('tools').children].forEach(c=>c.setAttribute('aria-pressed',c===b))};
-            $('tools').append(b);
+          /* инструменты */
+          const tools={add:'Блок',del:'Удалить',wall:'Стена А→Б',floor:'Пол А→Б',select:'Выделить А→Б',paste:'Вставить',paint:'Покрасить'};
+          for(const id in tools){
+           const b=document.createElement('button');b.textContent=tools[id];b.dataset.t=id;if(id===tool)b.className='on';
+           b.onclick=()=>use(id);$('tools').append(b);
+          }
+          function use(id){tool=id;pa=null;[...$('tools').children].forEach(b=>b.className=b.dataset.t===id?'on':'');say(id==='paste'&&!clip?'Сначала выделите и скопируйте':'Нажмите на место в мире')}
+          for(let i=1;i<=32;i++)$('h').add(new Option('Высота стены '+i,i,false,i===4));
+          const rot=()=>((Math.round(yaw/(Math.PI/2))%4)+4)%4;
+          const block=()=>[+$('shape').value,rot(),curTex];
+          const picked=()=>[...blocks.keys()].filter(k=>xyz(k).every((c,i)=>c>=box[0][i]&&c<=box[1][i]));
+          function showBox(){
+           frame.visible=!!box;
+           if(box){frame.box.min.fromArray(box[0]);frame.box.max.fromArray(box[1]).addScalar(1)}
+           actions();
+          }
+          const span=(a,b)=>[a.map((v,i)=>Math.min(v,b[i])),a.map((v,i)=>Math.max(v,b[i]))];
+          function move(dx,dz){
+           edit(()=>{const l=picked().map(k=>[xyz(k),blocks.get(k)]);l.forEach(([p])=>set(key(...p),null));l.forEach(([[x,y,z],v])=>set(key(x+dx,y,z+dz),v))});
+           box.forEach(p=>{p[0]+=dx;p[2]+=dz});showBox();
+          }
+          const away=s=>{const r=rot();move([0,-1,0,1][r]*s,[-1,0,1,0][r]*s)};
+          function height(d){
+           edit(()=>{const top={};picked().forEach(k=>{const [x,y,z]=xyz(k),c=x+','+z;if(!(top[c]>=y))top[c]=y});
+            for(const c in top){const [x,z]=c.split(',').map(Number),y=top[c];d>0?set(key(x,y+1,z),blocks.get(key(x,y,z))):set(key(x,y,z),null)}});
+           box[1][1]=Math.max(box[0][1],Math.min(TOP-1,box[1][1]+d));showBox();
+          }
+          const acts={
+           'Вырезать':()=>edit(()=>picked().forEach(k=>set(k,null))),
+           'Выше':()=>height(1),'Ниже':()=>height(-1),
+           'От себя':()=>away(1),'К себе':()=>away(-1),
+           'Копировать':()=>{clip=picked().map(k=>[xyz(k).map((c,i)=>c-box[0][i]),[...blocks.get(k)]]);use('paste')},
+           'Повернуть 90°':()=>{
+            if(!clip){say('Сначала нажмите «Копировать»');return}
+            const m=Math.max(...clip.map(c=>c[0][0]));
+            clip=clip.map(([[x,y,z],v])=>[[z,y,m-x],[v[0],(v[1]+1)%4,v[2]]]);say('Копия повёрнута, нажмите на место')},
+           'Снять':()=>{box=null;showBox()}};
+          function actions(){
+           $('sel').replaceChildren(...(box?Object.keys(acts):[]).map(t=>{const b=document.createElement('button');b.textContent=t;b.onclick=acts[t];return b}));
+          }
+          function cast(px,py){
+           const ray=new THREE.Raycaster();ray.setFromCamera({x:px/innerWidth*2-1,y:1-py/innerHeight*2},cam);
+           const o=ray.ray.origin,d=ray.ray.direction,p=new V();let prev=null;
+           for(let t=0;t<80;t+=.04){
+            p.copy(d).multiplyScalar(t).add(o);
+            const c=[Math.floor(p.x),Math.floor(p.y),Math.floor(p.z)];
+            if(blocks.has(key(...c)))return{hit:c,free:prev};
+            if(p.y<0)return prev&&inside(...prev)?{hit:null,free:prev}:null;
+            prev=c;
+           }
+           return null;
+          }
+          function tap(x,y){
+           const r=cast(x,y);if(!r||!(r.hit||r.free)){say('Слишком далеко или мимо');return}
+           const on=r.hit||r.free,free=r.free||r.hit;
+           if(tool==='add')edit(()=>set(key(...free),block()));
+           else if(tool==='del'){if(r.hit)edit(()=>set(key(...r.hit),null))}
+           else if(tool==='paint'){if(r.hit)edit(()=>{const v=blocks.get(key(...r.hit));set(key(...r.hit),[v[0],v[1],curTex])})}
+           else if(tool==='paste'){if(clip)edit(()=>clip.forEach(([p,v])=>set(key(...p.map((c,i)=>c+free[i])),[...v])))}
+           else{
+            const p=tool==='select'?on:free;
+            if(!pa){pa=p;say('Точка А есть, нажмите точку Б');return}
+            const a=pa;pa=null;say('');
+            if(tool==='select'){box=span(a,p);showBox();return}
+            const b=block();
+            edit(()=>{
+             if(tool==='floor'){const [m,n]=span(a,p);for(let x=m[0];x<=n[0];x++)for(let z=m[2];z<=n[2];z++)set(key(x,a[1],z),b)}
+             else{const n=Math.max(Math.abs(p[0]-a[0]),Math.abs(p[2]-a[2]),1);
+              for(let i=0;i<=n;i++){const x=Math.round(a[0]+(p[0]-a[0])*i/n),z=Math.round(a[2]+(p[2]-a[2])*i/n);
+               for(let j=0;j<+$('h').value;j++)set(key(x,a[1]+j,z),b)}}
+            });
+           }
+          }
+
+          /* управление */
+          let look=null,joy=null,mx=0,my=0,vy=0;
+          R.domElement.onpointerdown=e=>{if(!look){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};R.domElement.setPointerCapture(e.pointerId)}};
+          R.domElement.onpointermove=e=>{
+           if(!look||e.pointerId!==look.id)return;
+           const dx=e.clientX-look.x,dy=e.clientY-look.y;look.x=e.clientX;look.y=e.clientY;look.moved+=Math.abs(dx)+Math.abs(dy);
+           if(look.moved>10){yaw-=dx*.006;pitch=Math.max(-1.5,Math.min(1.5,pitch-dy*.006))}
+          };
+          R.domElement.onpointerup=e=>{if(look&&e.pointerId===look.id){if(look.moved<=10)tap(e.clientX,e.clientY);look=null}};
+          R.domElement.onpointercancel=()=>look=null;
+          const stick=$('stick');
+          function steer(e){const r=stick.getBoundingClientRect();mx=Math.max(-1,Math.min(1,(e.clientX-r.x)/r.width*2-1));my=Math.max(-1,Math.min(1,(e.clientY-r.y)/r.height*2-1))}
+          stick.onpointerdown=e=>{joy=e.pointerId;stick.setPointerCapture(joy);steer(e)};
+          stick.onpointermove=e=>{if(e.pointerId===joy)steer(e)};
+          stick.onpointerup=stick.onpointercancel=()=>{joy=null;mx=my=0};
+          for(const [id,d] of [['up',1],['down',-1]]){const b=$(id);b.onpointerdown=()=>vy=d;b.onpointerup=b.onpointercancel=b.onpointerleave=()=>vy=0}
+          $('view').onclick=()=>{view=(view+1)%3;$('view').textContent='Вид: '+(view+1)+' лицо'};
+
+          /* редактор текстур */
+          const pc=$('pc'),p2=pc.getContext('2d');let mode='pen',down=false;
+          $('draw').onclick=()=>{const i=new Image();i.onload=()=>{p2.clearRect(0,0,32,32);p2.drawImage(i,0,0,32,32);$('paint').style.display='flex'};i.src=textures[curTex]};
+          for(const id of ['pen','fill','pick'])$(id).onclick=()=>{mode=id;['pen','fill','pick'].forEach(n=>$(n).className=n===id?'on':'')};
+          function dot(e){
+           const r=pc.getBoundingClientRect(),x=Math.floor((e.clientX-r.x)/r.width*32),y=Math.floor((e.clientY-r.y)/r.height*32);
+           if(x<0||y<0||x>31||y>31)return;
+           if(mode==='pick'){$('color').value='#'+[...p2.getImageData(x,y,1,1).data].slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');return}
+           p2.fillStyle=$('color').value;
+           if(mode==='pen'){p2.fillRect(x,y,1,1);return}
+           const d=new Uint32Array(p2.getImageData(0,0,32,32).data.buffer),from=d[y*32+x],seen=new Set(),q=[y*32+x];
+           while(q.length){const i=q.pop();if(i<0||i>1023||seen.has(i)||d[i]!==from)continue;seen.add(i);p2.fillRect(i%32,i>>5,1,1);
+            q.push(i-32,i+32);if(i%32)q.push(i-1);if(i%32<31)q.push(i+1)}
+          }
+          pc.onpointerdown=e=>{down=true;pc.setPointerCapture(e.pointerId);dot(e)};
+          pc.onpointermove=e=>{if(down&&mode==='pen')dot(e)};
+          pc.onpointerup=pc.onpointercancel=()=>down=false;
+          const done=()=>$('paint').style.display='none';
+          $('pclose').onclick=done;
+          $('pnew').onclick=()=>{textures.push(pc.toDataURL());mats.push(material(textures.at(-1)));curTex=textures.length-1;showTex();later();done()};
+          $('pover').onclick=()=>{textures[curTex]=pc.toDataURL();const m=material(textures[curTex]);mats[curTex].map=m.map;showTex();later();done()};
+
+          /* запуск */
+          function resize(){R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+          addEventListener('resize',resize);resize();
+          const first=store.list()[0];
+          if(first){name=first;try{open(JSON.parse(store.read(name)));projects()}catch{name='';create('Новый')}}else create('Мой проект');
+          let last=performance.now();
+          R.setAnimationLoop(now=>{
+           const s=Math.min(.05,(now-last)/1000)*9;last=now;
+           const sn=Math.sin(yaw),cs=Math.cos(yaw);
+           pos.x=Math.max(0,Math.min(W,pos.x+(mx*cs+my*sn)*s));
+           pos.z=Math.max(0,Math.min(W,pos.z+(my*cs-mx*sn)*s));
+           pos.y=Math.max(1.7,Math.min(TOP,pos.y+vy*s));
+           cam.position.copy(pos);cam.rotation.set(pitch,yaw,0);
+           if(view){
+            const dir=new V(0,0,-1).applyEuler(cam.rotation);
+            cam.position.addScaledVector(dir,view===1?5:-5);cam.position.y=Math.max(.3,cam.position.y);
+            if(view===1)cam.lookAt(pos);
+           }
+           avatar.visible=view>0;avatar.position.set(pos.x,pos.y-.8,pos.z);avatar.rotation.y=yaw;
+           R.render(scene,cam);
           });
-          [['Бетон','#8d969b'],['Кирпич','#a85a45','brick'],['Дерево','#9b7044','wood'],['Плитка','#6f9aa8','tile'],['Камень','#626a70'],['Трава','#55854a']].forEach(([n,c,k])=>addTexture(n,make(c,k)));
-          new ResizeObserver(resize).observe(box);
-          refresh();
-          </script>
-          </body>
-          </html>
+          </script></body></html>
           PAGE_EOF
 
           # Библиотеки кладём внутрь APK, чтобы приложение работало без интернета
           cd android/app/src/main/assets
           CDN=https://cdn.jsdelivr.net/npm
           curl -fsSLO $CDN/three@0.147.0/build/three.min.js
-          curl -fsSLO $CDN/three@0.147.0/examples/js/controls/OrbitControls.js
+          curl -fsSLO $CDN/three@0.147.0/examples/js/exporters/GLTFExporter.js
           curl -fsSLO $CDN/js-yaml@4.1.0/dist/js-yaml.min.js
           sed -i -E 's#https://cdn\.jsdelivr\.net/npm/[^"]*/##' index.html
           cd "$GITHUB_WORKSPACE/android"
@@ -268,6 +349,7 @@ jobs:
           include ':app'
           EOF
 
+          echo 'MIIKFgIBAzCCCcwGCSqGSIb3DQEHAaCCCb0Eggm5MIIJtTCCBBIGCSqGSIb3DQEHBqCCBAMwggP/AgEAMIID+AYJKoZIhvcNAQcBMFcGCSqGSIb3DQEFDTBKMCkGCSqGSIb3DQEFDDAcBAgmrBd12hZ80gICCAAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEJEbiL8zMgO17DIz85siuYiAggOQLH0HVrPUJYfBQIn6vycrs5+/P0AvpHE9Q+FMtqrIT8Gb/ANkT/bPNVZBhra4pdEAPAgP4pKUYDVdA4BlCCei4WInKlLvswZ7Gto0vAiDB3J6iM53i9JNeftikzrapdj/hVVuQGSzyHLlyHwtXfbxVRR94m3vi9T77DYqm+tyJS1EGFE/ObIxNFk7guTt7CZtIKAT8+tJszi7jL+Td4vl41bBlgv3Cx3zAK/IYVsiMJia5cM6dN909iBTiSbp8UatJsMnYizBaaQ9/0NVmXAwMADjepEW4+1g295NWbstJ1OHTqSIm5QXU1ISg1yUh5DHgb//P/YWNgsoFIYXzEf7HANeHDL/gPSAWazeBIoA49iPyymGTBpSqtwAnTr2OGLTi2FWO103D6KXVFoctT9JZ3VsCztpzYxoKZra3+MVsuW/87PLpST+TWialKGjo9IG4plZnhYH/9WvBqFNPWL1iECXfVctjE++u2Jwfpj45VL37T57IE7sFxRZk6RJ/LA26suyVeS2taTJqv19Iy5FX2Txne+sX3NmkzGhOEyZ4HRm35t5FUeU1TUzxkvbUsTIvj8w5CERdDryT+QvXRNccSWidmEJl+x8iEgpu48nmg1FWPQ8NxQ3GYAudnoTncdSl4j9VoV05Nkph3OkJyW/bjw2BieEMIkUpN6pyNpEMmzlOP1qNwFjXV1H0J7UgDqF0dI7N4vLCflh1L2ek9AnsIpWQ9jagVwcPPr/fnKD7TOTqRFDjZyOCy8pIw/5pJ0xFkxjuJ+TUM4mvbMGpzKvwOA18Fh1aLflQbua/cB+T2o6DtAEVC64J1w0Y1oHmM2jJcCQ9D/31wxDs+Sm+o+2TxQ0dKLQidatafNE+2xX0Bsne1HDgyYu3H9O80zbZYXKRohrVtqQeA9KAHG6Km+Ly2OPLLPTtIAUmmpZyAHgch6UhCNnU4e8Rg60sJzmEKj99hEZxNmsU6dZ9kt4veG8EGWkygw6YVf64sKoo0+EW6PzaAfPLpX92AS3ILoG/0/tJPkut5rSercecY2P1lbvHkVcBi8boHc35fwISmD/6OFndPfLuRwyB/aeADPs828RgasAdNZ7ZcKKV/f04GfrCSo8pyPjRPJThtWRpcsFjg8dU70xC49YP2CcrEtJgOk+JvRW2n0wfOXjN3Mq2LVkIWyGrw+o0V/2YkJQxVZtJAgHLIDxx1qVZAuYPJsSwf0FMIIFmwYJKoZIhvcNAQcBoIIFjASCBYgwggWEMIIFgAYLKoZIhvcNAQwKAQKgggUxMIIFLTBXBgkqhkiG9w0BBQ0wSjApBgkqhkiG9w0BBQwwHAQISaydy+x+4ecCAggAMAwGCCqGSIb3DQIJBQAwHQYJYIZIAWUDBAEqBBC5cSY8N11Q2qxYT0mDsnEoBIIE0OnBxZTCiF6i0NcfW93gA8NZJnqAejLhqjwn42ZsaUIOxCE/PmwG88c+1xIUSQ2BoGhUAyp48STTsY3uX/0WWFRD+qvKKI7f0CUTb9GG7QhYg78YWdygi7XTI8TIfoK+3Hwe6LyXRRjnRgZtPHcKOdCFzJjrMQX+CmxFk/tK4cdSt5KHrwjpFsqdAqqC0IIqNaxXnHoFpBhYJBxn78OfDBlshFWxQURCNz2bEjIQmSkAQPWGu5ZEjd3lECg6PRaPZBB9dzVy2EWuRgqpxhW54L4UAmYJb56G9RgQbp9jPMLojBNbkwWgVP3341CZWYLMmdacE7xPLjqRcOPtx59uksfKKoFKKIl4n/LwFxGPavRGJCokws+ABCYOsTMlwPYzA5iMZYtuSHeC3b2H4dTFqGH2YUjbXCDUij01Iy7NCh9LAWHuYyCs1RZKJ302OU3c2ibTIrHEvGYK86A0QJwj1ljXRb7PT0wDBFSY9RLl9m2z+ZEiav8OB0qvUMv3pNkUb2n6n4K7sibWGwokT+3nUmKyoFSv5pR6uea5R8LyccYzZ0mo13eL3VLPk6ONa2gFtExb3EmHmhadQ60jEijYF7cwQZf6bFneteafSuDeDXjlc5QZ9voWvQh++ZwCl5LqAzAT+kArV2Y+L7/mt/fQWk3jUZdkNWACrWICgyJD4ll5uzTyEQToLFq7kQfbRWnKJnvRfJZxFFejEwmOA+z7+lGQLBlCG03L1hLx82dm4/nJmdablV+xvj/C23fTx0giV3cA/KCbCb8C16+RwS8V6VhoHU0I4YgwJbneyqnI+FpJfOE1PMeIoOlDunFRKVjMLDdAxTK1FOlAGk8dUJ5mTAGer/xy/E+OPtSLEE10lnAxE0caSJzfQwIr5pGJEMdMMvHPPmY9Z+ZMPCGxTppLHqUP0I9IxONyx0W5pvlT83Ek5uvAVI+O8fTj+SuZtt20s6mKD33sJeved3xQXtl/8xs4lEZgaeoWrt6r2woNRH3yyoDbX8LVNnLAq8xbvq2bzLzqjkn7dMAEHFx0q2SX++KOzeW1/T/O3YSsU8pn4ZxI88Tqh16g8s3R2uPdnS5botYgR9G4GLp99+hvrnglkMWI6tRORaKg/1gHxZR0J8Lx0XWCVnTnIjzeZezYC8uGsDB/Wsp3UGtQbpYOkH5pCaI8dRbaKArKRI2+dxLU9B28UykAU29J0hPdIoHtfvl1/FhW4IekYfQWIvrf3sGIIzuTcyRK9LJPQmDPcN/ER/x0yeTEw0NCuXkGcVNbi554WYwRTa490uEMz8B3A7O1P+bLexyw5oTk1+I2lFOonMXOsite+4V+/XrsTOPy4MKiu0N5d2dZ2W4/wDk8w7o+hhyo2/+iJczxRKu7bQe7cysD68GHXr7KjDq7fFg9rjB6pkUUa5V3d7WlDgfh2gX+016FQ1AHWF26L/FBhUiePy7Q3s1cKsSkcuzPNXGAeeBHgwgjYWu5bsikb2Ed+2RI7SBU+0jZDTfXKP3DQEEkJzHx80avi5ojNoPW2RUSOMLSj2P0yRm3UMPwpUHrzfTMQARR+6xJJJu4eUWLbigADqpaz7wO2liK708rjQh3r6u/Y+qz+El9IYlZw+SEZNZL0fxZZzhYdfP4ZsgxoHozV8wzMTwwFQYJKoZIhvcNAQkUMQgeBgBrAGUAeTAjBgkqhkiG9w0BCRUxFgQUlVz6cBsLoUagCmFUvpxa9SvvcgcwQTAxMA0GCWCGSAFlAwQCAQUABCAZdxX/heH0kM+hXiRrR58lfYavOfJN5Pgned0GLRUmjgQIvc5Vl7iiXsECAggA' | base64 -d > app/key.p12
           cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application' version '8.5.2' }
           android {
@@ -275,10 +357,19 @@ jobs:
               compileSdk 34
               defaultConfig {
                   applicationId 'com.example.roomeditor'
-                  minSdk 24
+                  minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+                  versionName '2.0'
+              }
+              signingConfigs {
+                  debug {
+                      storeFile file('key.p12')
+                      storeType 'pkcs12'
+                      storePassword 'android'
+                      keyAlias 'key'
+                      keyPassword 'android'
+                  }
               }
           }
           EOF
@@ -311,7 +402,7 @@ jobs:
           import java.nio.charset.StandardCharsets;
 
           public class MainActivity extends Activity {
-              private String pending;
+              private byte[] pending;
               private ValueCallback<Uri[]> chooser;
 
               @Override
@@ -320,6 +411,7 @@ jobs:
                   WebView web = new WebView(this);
                   web.getSettings().setJavaScriptEnabled(true);
                   web.getSettings().setAllowFileAccess(true);
+                  web.getSettings().setDomStorageEnabled(true);
                   web.addJavascriptInterface(this, "Android");
                   web.setWebChromeClient(new WebChromeClient() {
                       @Override
@@ -338,14 +430,40 @@ jobs:
                   web.loadUrl("file:///android_asset/index.html");
               }
 
+              private java.io.File file(String name) {
+                  java.io.File dir = new java.io.File(getFilesDir(), "projects");
+                  dir.mkdirs();
+                  return new java.io.File(dir, name.replace("/", "_"));
+              }
+
               @JavascriptInterface
-              public void save(String text) {
-                  pending = text;
+              public String list() {
+                  org.json.JSONArray a = new org.json.JSONArray();
+                  String[] names = file("x").getParentFile().list();
+                  if (names != null) for (String n : names) if (!n.endsWith(".tmp")) a.put(n);
+                  return a.toString();
+              }
+
+              @JavascriptInterface
+              public String read(String name) throws java.io.IOException {
+                  return new String(java.nio.file.Files.readAllBytes(file(name).toPath()), StandardCharsets.UTF_8);
+              }
+
+              @JavascriptInterface
+              public void write(String name, String text) throws java.io.IOException {
+                  java.io.File tmp = file(name + ".tmp");
+                  java.nio.file.Files.write(tmp.toPath(), text.getBytes(StandardCharsets.UTF_8));
+                  if (!tmp.renameTo(file(name))) throw new java.io.IOException("rename");
+              }
+
+              @JavascriptInterface
+              public void export(String name, String base64) {
+                  pending = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
                   runOnUiThread(() -> {
                       Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                       i.addCategory(Intent.CATEGORY_OPENABLE);
                       i.setType("application/octet-stream");
-                      i.putExtra(Intent.EXTRA_TITLE, "scene.yaml");
+                      i.putExtra(Intent.EXTRA_TITLE, name);
                       startActivityForResult(i, 1);
                   });
               }
@@ -358,7 +476,7 @@ jobs:
                   }
                   if (request == 1 && result == RESULT_OK && data != null && pending != null) {
                       try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
-                          out.write(pending.getBytes(StandardCharsets.UTF_8));
+                          out.write(pending);
                           Toast.makeText(this, "Сохранено", Toast.LENGTH_SHORT).show();
                       } catch (Exception e) {
                           Toast.makeText(this, "Не удалось сохранить файл", Toast.LENGTH_LONG).show();
